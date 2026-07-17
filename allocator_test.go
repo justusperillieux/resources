@@ -192,6 +192,67 @@ func TestAllocatorValidatesDependenciesAndRequests(t *testing.T) {
 	}
 }
 
+func TestAllocatorRejectsTypedNilDependencies(t *testing.T) {
+	validInventory := singleResourceInventory()
+	validStore := memory.NewClaimStore()
+	validBackend := &allocatorBackend{now: time.Now()}
+	var nilInventory *staticInventory
+	var nilStore *memory.ClaimStore
+	var nilBackend *allocatorBackend
+
+	tests := map[string]func() error{
+		"inventory": func() error {
+			_, err := resources.NewAllocator(nilInventory, validStore, validBackend, nil)
+			return err
+		},
+		"store": func() error {
+			_, err := resources.NewAllocator(validInventory, nilStore, validBackend, nil)
+			return err
+		},
+		"backend": func() error {
+			_, err := resources.NewAllocator(validInventory, validStore, nilBackend, nil)
+			return err
+		},
+	}
+	for name, build := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					t.Fatalf("NewAllocator() panicked for typed-nil %s: %v", name, recovered)
+				}
+			}()
+			if err := build(); !errors.Is(err, resources.ErrInvalidAllocator) {
+				t.Fatalf("NewAllocator() error = %v, want ErrInvalidAllocator", err)
+			}
+		})
+	}
+}
+
+func TestAllocatorDefaultsTypedNilClock(t *testing.T) {
+	store := &releaseOrderingStore{ClaimStore: memory.NewClaimStore()}
+	backend := &allocatorBackend{now: time.Now()}
+	var clock *panicNilClock
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, clock)
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+	claim, err := allocator.Allocate(context.Background(), resources.AllocationRequest{
+		ClaimID: "claim",
+		Owner:   "owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+	if err := allocator.Release(context.Background(), claim.ID); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+	if store.releaseAt.IsZero() {
+		t.Fatal("Release() used a zero clock time")
+	}
+}
+
 func TestAllocatorSerializesLeasePublicationWithRelease(t *testing.T) {
 	previousProcs := runtime.GOMAXPROCS(1)
 	t.Cleanup(func() { runtime.GOMAXPROCS(previousProcs) })
@@ -438,6 +499,12 @@ func (inventory staticInventory) Get(_ context.Context, id resources.ResourceID)
 
 type fixedClock struct {
 	now time.Time
+}
+
+type panicNilClock struct{}
+
+func (*panicNilClock) Now() time.Time {
+	panic("typed-nil clock was not defaulted")
 }
 
 func (clock fixedClock) Now() time.Time {
