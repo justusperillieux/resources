@@ -143,11 +143,14 @@ func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fenc
 	if claim.State != resources.ClaimActive {
 		return fmt.Errorf("%w: %q", resources.ErrClaimNotActive, id)
 	}
+	expired := !claim.LeaseExpiresAt.After(at)
 	if fence != claim.Fence {
+		if expired {
+			return fmt.Errorf("%w: %q", resources.ErrClaimNotActive, id)
+		}
 		return fmt.Errorf("%w: claim %q has fence %d, got %d", resources.ErrStaleFence, id, claim.Fence, fence)
 	}
 
-	expired := !claim.LeaseExpiresAt.After(at)
 	claim.State = resources.ClaimReleased
 	claim.Revision++
 	store.claims[id] = claim

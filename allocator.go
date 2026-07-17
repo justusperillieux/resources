@@ -11,7 +11,10 @@ import (
 	coordination "github.com/justusschock/go-distributed-coordination"
 )
 
-const leaseCleanupTimeout = 5 * time.Second
+const (
+	leaseCleanupTimeout    = 5 * time.Second
+	leaseWatcherRetryDelay = 10 * time.Millisecond
+)
 
 type AllocationRequest struct {
 	ClaimID  ClaimID
@@ -129,26 +132,31 @@ func (allocator *Allocator) Release(ctx context.Context, id ClaimID) error {
 	if err != nil {
 		return err
 	}
+	var semanticErr error
 	if claim.State == ClaimActive {
 		if err := allocator.store.Release(ctx, id, claim.Fence, allocator.clock.Now()); err != nil {
-			return err
+			if !errors.Is(err, ErrClaimNotActive) {
+				return err
+			}
+			semanticErr = err
 		}
 	} else if record == nil {
 		return fmt.Errorf("%w: %q", ErrClaimNotActive, id)
 	}
 
 	if record == nil {
-		return nil
+		return semanticErr
 	}
 	cleanupCtx, cancel := leaseCleanupContext(ctx)
 	defer cancel()
 	if err := record.lease.Release(cleanupCtx); err != nil && !errors.Is(err, coordination.ErrLeaseLost) {
-		return fmt.Errorf("resources: release coordination lease for claim %q: %w", id, err)
+		cleanupErr := fmt.Errorf("resources: release coordination lease for claim %q: %w", id, err)
+		return errors.Join(semanticErr, cleanupErr)
 	}
 	if allocator.leases[id] == record {
 		delete(allocator.leases, id)
 	}
-	return nil
+	return semanticErr
 }
 
 func (allocator *Allocator) createClaim(ctx context.Context, claim Claim) (Claim, error) {
@@ -172,16 +180,27 @@ func (allocator *Allocator) createClaim(ctx context.Context, claim Claim) (Claim
 func (allocator *Allocator) watchLease(id ClaimID, record *trackedLease) {
 	<-record.lease.Done()
 
-	allocator.mu.Lock()
-	defer allocator.mu.Unlock()
-	if allocator.leases[id] != record {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), leaseCleanupTimeout)
 	defer cancel()
-	err := allocator.store.Release(ctx, id, record.claim.Fence, allocator.clock.Now())
-	if err == nil || errors.Is(err, ErrClaimNotActive) {
-		delete(allocator.leases, id)
+	for {
+		allocator.mu.Lock()
+		if allocator.leases[id] != record {
+			allocator.mu.Unlock()
+			return
+		}
+		err := allocator.store.Release(ctx, id, record.claim.Fence, allocator.clock.Now())
+		if err == nil || errors.Is(err, ErrClaimNotActive) {
+			delete(allocator.leases, id)
+			allocator.mu.Unlock()
+			return
+		}
+		allocator.mu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(leaseWatcherRetryDelay):
+		}
 	}
 }
 
