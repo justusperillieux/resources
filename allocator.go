@@ -10,6 +10,8 @@ import (
 	coordination "github.com/justusschock/go-distributed-coordination"
 )
 
+const leaseCleanupTimeout = 5 * time.Second
+
 type AllocationRequest struct {
 	ClaimID  ClaimID
 	Owner    string
@@ -66,6 +68,8 @@ func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequ
 		return Claim{}, err
 	}
 
+	allocator.mu.Lock()
+	defer allocator.mu.Unlock()
 	info := lease.Info()
 	claim, err := allocator.store.Create(ctx, Claim{
 		ID:             request.ClaimID,
@@ -77,15 +81,15 @@ func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequ
 		State:          ClaimActive,
 	})
 	if err != nil {
-		if releaseErr := lease.Release(context.Background()); releaseErr != nil {
+		cleanupCtx, cancel := leaseCleanupContext(ctx)
+		defer cancel()
+		if releaseErr := lease.Release(cleanupCtx); releaseErr != nil && !errors.Is(releaseErr, coordination.ErrLeaseLost) {
 			return Claim{}, errors.Join(err, fmt.Errorf("resources: release unpersisted claim lease: %w", releaseErr))
 		}
 		return Claim{}, err
 	}
 
-	allocator.mu.Lock()
 	allocator.leases[claim.ID] = lease
-	allocator.mu.Unlock()
 	return claim, nil
 }
 
@@ -96,29 +100,38 @@ func (allocator *Allocator) Release(ctx context.Context, id ClaimID) error {
 	if id == "" {
 		return fmt.Errorf("%w: claim ID is empty", ErrInvalidClaim)
 	}
+
+	allocator.mu.Lock()
+	defer allocator.mu.Unlock()
+	lease := allocator.leases[id]
 	claim, err := allocator.store.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := allocator.store.Release(ctx, id, claim.Fence, allocator.clock.Now()); err != nil {
-		return err
+	if claim.State == ClaimActive {
+		if err := allocator.store.Release(ctx, id, claim.Fence, allocator.clock.Now()); err != nil {
+			return err
+		}
+	} else if lease == nil {
+		return fmt.Errorf("%w: %q", ErrClaimNotActive, id)
 	}
 
-	allocator.mu.Lock()
-	lease := allocator.leases[id]
-	allocator.mu.Unlock()
 	if lease == nil {
 		return nil
 	}
-	if err := lease.Release(ctx); err != nil {
+	cleanupCtx, cancel := leaseCleanupContext(ctx)
+	defer cancel()
+	if err := lease.Release(cleanupCtx); err != nil && !errors.Is(err, coordination.ErrLeaseLost) {
 		return fmt.Errorf("resources: release coordination lease for claim %q: %w", id, err)
 	}
-	allocator.mu.Lock()
 	if allocator.leases[id] == lease {
 		delete(allocator.leases, id)
 	}
-	allocator.mu.Unlock()
 	return nil
+}
+
+func leaseCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), leaseCleanupTimeout)
 }
 
 func validateAllocation(request AllocationRequest) error {
