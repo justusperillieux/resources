@@ -13,4 +13,5 @@ var (
 	ErrClaimNotActive    = errors.New("resources: claim not active")
 	ErrClaimConflict     = errors.New("resources: claim conflict")
 	ErrStaleFence        = errors.New("resources: stale fence")
+	ErrInvalidAllocator  = errors.New("resources: invalid allocator")
 )
