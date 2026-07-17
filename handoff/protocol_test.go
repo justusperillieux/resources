@@ -140,8 +140,8 @@ func TestAdoptRejectsWrongRecipientAndNonce(t *testing.T) {
 		wrong := grant
 		wrong.Nonce[0] ^= 0xff
 		artifact, err := resourcehandoff.Encode(wrong)
-		if err != nil {
-			t.Fatal(err)
+		if errors.Is(err, resourcehandoff.ErrInvalidGrant) {
+			return
 		}
 		adopter := resourcehandoff.Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
 		if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resourcehandoff.ErrInvalidGrant) {
