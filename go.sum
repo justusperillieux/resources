@@ -1,0 +1,4 @@
+github.com/justusschock/go-concurrency v0.1.0 h1:fc+Gldg1jVimoEEnC6lw3U4bgBU9IgN4qFzzuVaVzyU=
+github.com/justusschock/go-concurrency v0.1.0/go.mod h1:Z6zdzwTP9zox+gYLvaY/f3gsnGJKEy+GqO2w9l3wBaU=
+github.com/justusschock/go-selection v0.1.0 h1:BSqyBwKm9PmnXSwcWmx+WXhBE8ADi9vPryfDaawuX00=
+github.com/justusschock/go-selection v0.1.0/go.mod h1:8GcIRzVIEPbi9AR3uJ0MZ8xf0IK3i3AKGj2jLj93Pdc=
