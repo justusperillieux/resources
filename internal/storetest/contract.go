@@ -237,6 +237,19 @@ func Run(t *testing.T, factory Factory) {
 		if _, err := store.Create(ctx, claim); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
+		if err := store.Release(ctx, claim.ID, claim.Fence-1, time.Unix(100, 0)); !errors.Is(err, resources.ErrClaimNotActive) {
+			t.Fatalf("stale-fence expired Release() error = %v, want ErrClaimNotActive", err)
+		}
+		unchanged, err := store.Get(ctx, claim.ID)
+		if err != nil {
+			t.Fatalf("Get() after stale-fence release error = %v", err)
+		}
+		if unchanged.State != resources.ClaimActive || unchanged.Revision != 1 {
+			t.Fatalf("claim after stale-fence release = %+v, want active revision 1", unchanged)
+		}
+		if active, err := store.ActiveForResource(ctx, claim.ResourceID); err != nil || active.ID != claim.ID {
+			t.Fatalf("ActiveForResource() after stale-fence release = %+v, %v", active, err)
+		}
 		if err := store.Release(ctx, claim.ID, claim.Fence, time.Unix(100, 0)); !errors.Is(err, resources.ErrClaimNotActive) {
 			t.Fatalf("expired Release() error = %v, want ErrClaimNotActive", err)
 		}

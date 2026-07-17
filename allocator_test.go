@@ -466,6 +466,98 @@ func TestAllocatorReclaimsExpiredClaimAfterRestart(t *testing.T) {
 	}
 }
 
+func TestAllocatorReleaseCleansExpiredTrackedLease(t *testing.T) {
+	store := memory.NewClaimStore()
+	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 70}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, fixedClock{now: time.Unix(70, 0)})
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+	claim, err := allocator.Allocate(context.Background(), resources.AllocationRequest{
+		ClaimID: "claim",
+		Owner:   "owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+
+	if err := allocator.Release(context.Background(), claim.ID); !errors.Is(err, resources.ErrClaimNotActive) {
+		t.Fatalf("Release() error = %v, want ErrClaimNotActive", err)
+	}
+	stored, err := store.Get(context.Background(), claim.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if stored.State != resources.ClaimReleased || stored.Revision != 2 {
+		t.Fatalf("released claim = %+v, want released revision 2", stored)
+	}
+	_, leases := backend.snapshot()
+	if releasedCount(leases) != 1 || len(leases[0].releaseAttemptsSnapshot()) != 1 {
+		t.Fatalf("coordination cleanup = released %d, attempts %d; want 1 each", releasedCount(leases), len(leases[0].releaseAttemptsSnapshot()))
+	}
+	if err := allocator.Release(context.Background(), claim.ID); !errors.Is(err, resources.ErrClaimNotActive) {
+		t.Fatalf("second Release() error = %v, want ErrClaimNotActive", err)
+	}
+	if attempts := len(leases[0].releaseAttemptsSnapshot()); attempts != 1 {
+		t.Fatalf("coordination cleanup attempts after second release = %d, want 1", attempts)
+	}
+}
+
+func TestAllocatorLeaseWatcherRetriesTransientStoreFailure(t *testing.T) {
+	transientErr := errors.New("temporary store failure")
+	clock := newMutableClock(time.Unix(20, 0))
+	store := newTransientReleaseStore(transientErr)
+	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 80}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, clock)
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+	claim, err := allocator.Allocate(context.Background(), resources.AllocationRequest{
+		ClaimID: "claim",
+		Owner:   "owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+	clock.Set(claim.LeaseExpiresAt)
+	_, leases := backend.snapshot()
+	leases[0].lose()
+
+	first := <-store.calls
+	if !errors.Is(first.err, transientErr) {
+		t.Fatalf("first store Release() error = %v, want transient error", first.err)
+	}
+	select {
+	case second := <-store.calls:
+		t.Fatalf("watcher retried without bounded delay after %v", second.at.Sub(first.at))
+	case <-time.After(2 * time.Millisecond):
+	}
+
+	var second releaseCall
+	select {
+	case second = <-store.calls:
+	case <-time.After(time.Second):
+		t.Fatal("watcher did not retry transient store failure")
+	}
+	if !errors.Is(second.err, resources.ErrClaimNotActive) {
+		t.Fatalf("second store Release() error = %v, want ErrClaimNotActive", second.err)
+	}
+	if delay := second.at.Sub(first.at); delay < 5*time.Millisecond {
+		t.Fatalf("watcher retry delay = %v, want at least 5ms", delay)
+	}
+	stored, err := store.Get(context.Background(), claim.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if stored.State != resources.ClaimReleased || stored.Revision != 2 {
+		t.Fatalf("claim after retry = %+v, want released revision 2", stored)
+	}
+}
+
 type allocationResult struct {
 	claim resources.Claim
 	err   error
@@ -707,6 +799,44 @@ func newReleaseNotifyingStore() *releaseNotifyingStore {
 func (store *releaseNotifyingStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
 	err := store.ClaimStore.Release(ctx, id, fence, at)
 	store.once.Do(func() { close(store.releaseCalled) })
+	return err
+}
+
+type releaseCall struct {
+	at  time.Time
+	err error
+}
+
+type transientReleaseStore struct {
+	resources.ClaimStore
+	mu        sync.Mutex
+	remaining int
+	err       error
+	calls     chan releaseCall
+}
+
+func newTransientReleaseStore(err error) *transientReleaseStore {
+	return &transientReleaseStore{
+		ClaimStore: memory.NewClaimStore(),
+		remaining:  1,
+		err:        err,
+		calls:      make(chan releaseCall, 2),
+	}
+}
+
+func (store *transientReleaseStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
+	calledAt := time.Now()
+	store.mu.Lock()
+	if store.remaining > 0 {
+		store.remaining--
+		err := store.err
+		store.mu.Unlock()
+		store.calls <- releaseCall{at: calledAt, err: err}
+		return err
+	}
+	store.mu.Unlock()
+	err := store.ClaimStore.Release(ctx, id, fence, at)
+	store.calls <- releaseCall{at: calledAt, err: err}
 	return err
 }
 
