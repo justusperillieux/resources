@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"time"
 
@@ -36,10 +37,10 @@ type trackedLease struct {
 }
 
 func NewAllocator(inventory Inventory, store ClaimStore, backend coordination.Backend, clock Clock) (*Allocator, error) {
-	if inventory == nil || store == nil || backend == nil {
+	if nilLike(inventory) || nilLike(store) || nilLike(backend) {
 		return nil, fmt.Errorf("%w: inventory, claim store, and coordination backend are required", ErrInvalidAllocator)
 	}
-	if clock == nil {
+	if nilLike(clock) {
 		clock = realClock{}
 	}
 	return &Allocator{
@@ -49,6 +50,19 @@ func NewAllocator(inventory Inventory, store ClaimStore, backend coordination.Ba
 		clock:     clock,
 		leases:    make(map[ClaimID]*trackedLease),
 	}, nil
+}
+
+func nilLike(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }
 
 func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequest) (Claim, error) {
