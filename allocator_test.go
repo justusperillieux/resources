@@ -3,7 +3,9 @@ package resources_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -190,6 +192,130 @@ func TestAllocatorValidatesDependenciesAndRequests(t *testing.T) {
 	}
 }
 
+func TestAllocatorSerializesLeasePublicationWithRelease(t *testing.T) {
+	previousProcs := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(previousProcs) })
+
+	store := newBlockingCreateStore()
+	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 30}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, fixedClock{now: time.Unix(20, 0)})
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+
+	allocated := make(chan allocationResult, 1)
+	go func() {
+		claim, allocateErr := allocator.Allocate(context.Background(), resources.AllocationRequest{
+			ClaimID: "claim",
+			Owner:   "owner",
+			Rights:  []resources.Right{resources.RightUse},
+			TTL:     time.Minute,
+		})
+		allocated <- allocationResult{claim: claim, err: allocateErr}
+	}()
+	<-store.created
+
+	releaseStarted := make(chan struct{})
+	released := make(chan error, 1)
+	go func() {
+		close(releaseStarted)
+		released <- allocator.Release(context.Background(), "claim")
+	}()
+	<-releaseStarted
+	runtime.Gosched()
+	close(store.allowCreateReturn)
+
+	result := <-allocated
+	if result.err != nil {
+		t.Fatalf("Allocate() error = %v", result.err)
+	}
+	if err := <-released; err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+	if store.releasedBeforeCreateReturn.Load() {
+		t.Fatal("Allocate() resumed after its durable claim had already been released")
+	}
+	_, leases := backend.snapshot()
+	if releasedCount(leases) != 1 {
+		t.Fatalf("released leases = %d, want 1", releasedCount(leases))
+	}
+}
+
+func TestAllocatorRetriesLeaseCleanupAfterDurableRelease(t *testing.T) {
+	cleanupErr := errors.New("temporary coordination failure")
+	store := memory.NewClaimStore()
+	backend := &allocatorBackend{
+		now:           time.Unix(10, 0),
+		nextToken:     40,
+		releaseErrors: []error{cleanupErr, nil},
+	}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, fixedClock{now: time.Unix(20, 0)})
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+	claim, err := allocator.Allocate(context.Background(), resources.AllocationRequest{
+		ClaimID: "claim",
+		Owner:   "owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+
+	if err := allocator.Release(context.Background(), claim.ID); !errors.Is(err, cleanupErr) {
+		t.Fatalf("first Release() error = %v, want cleanup error", err)
+	}
+	stored, err := store.Get(context.Background(), claim.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if stored.State != resources.ClaimReleased {
+		t.Fatalf("claim state after failed cleanup = %q, want released", stored.State)
+	}
+
+	if err := allocator.Release(context.Background(), claim.ID); err != nil {
+		t.Fatalf("second Release() error = %v", err)
+	}
+	_, leases := backend.snapshot()
+	attempts := leases[0].releaseAttemptsSnapshot()
+	if len(attempts) != 2 {
+		t.Fatalf("lease Release() calls = %d, want 2", len(attempts))
+	}
+	for index, attempt := range attempts {
+		if !attempt.hasDeadline || attempt.canceled {
+			t.Fatalf("lease Release() attempt %d context = %+v, want bounded and uncanceled", index+1, attempt)
+		}
+	}
+}
+
+func TestAllocatorBoundsFailedPersistenceCleanup(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	store := &cancelingCreateStore{ClaimStore: memory.NewClaimStore(), cancel: cancel}
+	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 50}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, fixedClock{now: time.Unix(20, 0)})
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+	if _, err := allocator.Allocate(ctx, resources.AllocationRequest{
+		ClaimID: "claim",
+		Owner:   "owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	}); !errors.Is(err, resources.ErrClaimConflict) {
+		t.Fatalf("Allocate() error = %v, want ErrClaimConflict", err)
+	}
+
+	_, leases := backend.snapshot()
+	attempts := leases[0].releaseAttemptsSnapshot()
+	if len(attempts) != 1 {
+		t.Fatalf("lease Release() calls = %d, want 1", len(attempts))
+	}
+	if !attempts[0].hasDeadline || attempts[0].canceled {
+		t.Fatalf("lease Release() context = %+v, want bounded and independent of caller cancellation", attempts[0])
+	}
+}
+
 type allocationResult struct {
 	claim resources.Claim
 	err   error
@@ -230,11 +356,12 @@ func (clock fixedClock) Now() time.Time {
 }
 
 type allocatorBackend struct {
-	mu        sync.Mutex
-	now       time.Time
-	nextToken coordination.FencingToken
-	requests  []coordination.AcquireRequest
-	leases    []*allocatorLease
+	mu            sync.Mutex
+	now           time.Time
+	nextToken     coordination.FencingToken
+	requests      []coordination.AcquireRequest
+	leases        []*allocatorLease
+	releaseErrors []error
 }
 
 func (backend *allocatorBackend) Acquire(_ context.Context, request coordination.AcquireRequest) (coordination.Lease, error) {
@@ -247,7 +374,7 @@ func (backend *allocatorBackend) Acquire(_ context.Context, request coordination
 		Token:      backend.nextToken,
 		AcquiredAt: backend.now,
 		ExpiresAt:  backend.now.Add(request.TTL),
-	}}
+	}, done: make(chan struct{}), releaseErrors: append([]error(nil), backend.releaseErrors...)}
 	backend.requests = append(backend.requests, request)
 	backend.leases = append(backend.leases, lease)
 	return lease, nil
@@ -260,11 +387,18 @@ func (backend *allocatorBackend) snapshot() ([]coordination.AcquireRequest, []*a
 }
 
 type allocatorLease struct {
-	mu            sync.Mutex
-	info          coordination.LeaseInfo
-	released      bool
-	beforeRelease func()
-	done          chan struct{}
+	mu              sync.Mutex
+	info            coordination.LeaseInfo
+	released        bool
+	beforeRelease   func()
+	done            chan struct{}
+	releaseErrors   []error
+	releaseAttempts []releaseAttempt
+}
+
+type releaseAttempt struct {
+	hasDeadline bool
+	canceled    bool
 }
 
 func (lease *allocatorLease) Info() coordination.LeaseInfo {
@@ -272,11 +406,6 @@ func (lease *allocatorLease) Info() coordination.LeaseInfo {
 }
 
 func (lease *allocatorLease) Done() <-chan struct{} {
-	lease.mu.Lock()
-	defer lease.mu.Unlock()
-	if lease.done == nil {
-		lease.done = make(chan struct{})
-	}
 	return lease.done
 }
 
@@ -284,18 +413,34 @@ func (lease *allocatorLease) Renew(context.Context, time.Duration) (coordination
 	return lease.info, nil
 }
 
-func (lease *allocatorLease) Release(context.Context) error {
+func (lease *allocatorLease) Release(ctx context.Context) error {
 	lease.mu.Lock()
 	defer lease.mu.Unlock()
+	_, hasDeadline := ctx.Deadline()
+	lease.releaseAttempts = append(lease.releaseAttempts, releaseAttempt{hasDeadline: hasDeadline, canceled: ctx.Err() != nil})
 	if lease.beforeRelease != nil {
 		lease.beforeRelease()
 	}
+	if len(lease.releaseErrors) > 0 {
+		err := lease.releaseErrors[0]
+		lease.releaseErrors = lease.releaseErrors[1:]
+		if err != nil {
+			return err
+		}
+	}
 	lease.released = true
-	if lease.done != nil {
+	select {
+	case <-lease.done:
+	default:
 		close(lease.done)
-		lease.done = nil
 	}
 	return nil
+}
+
+func (lease *allocatorLease) releaseAttemptsSnapshot() []releaseAttempt {
+	lease.mu.Lock()
+	defer lease.mu.Unlock()
+	return append([]releaseAttempt(nil), lease.releaseAttempts...)
 }
 
 func releasedCount(leases []*allocatorLease) int {
@@ -313,6 +458,53 @@ func releasedCount(leases []*allocatorLease) int {
 type releaseOrderingStore struct {
 	resources.ClaimStore
 	releaseAt time.Time
+}
+
+type blockingCreateStore struct {
+	resources.ClaimStore
+	created                    chan struct{}
+	allowCreateReturn          chan struct{}
+	releaseCompleted           atomic.Bool
+	releasedBeforeCreateReturn atomic.Bool
+}
+
+func newBlockingCreateStore() *blockingCreateStore {
+	return &blockingCreateStore{
+		ClaimStore:        memory.NewClaimStore(),
+		created:           make(chan struct{}),
+		allowCreateReturn: make(chan struct{}),
+	}
+}
+
+func (store *blockingCreateStore) Create(ctx context.Context, claim resources.Claim) (resources.Claim, error) {
+	created, err := store.ClaimStore.Create(ctx, claim)
+	if err != nil {
+		return resources.Claim{}, err
+	}
+	close(store.created)
+	<-store.allowCreateReturn
+	if store.releaseCompleted.Load() {
+		store.releasedBeforeCreateReturn.Store(true)
+	}
+	return created, nil
+}
+
+func (store *blockingCreateStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
+	err := store.ClaimStore.Release(ctx, id, fence, at)
+	if err == nil {
+		store.releaseCompleted.Store(true)
+	}
+	return err
+}
+
+type cancelingCreateStore struct {
+	resources.ClaimStore
+	cancel context.CancelFunc
+}
+
+func (store *cancelingCreateStore) Create(context.Context, resources.Claim) (resources.Claim, error) {
+	store.cancel()
+	return resources.Claim{}, resources.ErrClaimConflict
 }
 
 func (store *releaseOrderingStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
