@@ -1,4 +1,4 @@
-package handoff
+package handoff_test
 
 import (
 	"context"
@@ -11,16 +11,17 @@ import (
 	lifecyclehandoff "github.com/justusschock/go-lifecycle/handoff"
 	resources "github.com/justusschock/go-resources"
 	"github.com/justusschock/go-resources/backend/bolt"
+	resourcehandoff "github.com/justusschock/go-resources/handoff"
 )
 
 func TestEncodeRejectsTamperedDigest(t *testing.T) {
-	artifact, err := Encode(testGrant(time.Now().Add(time.Minute)))
+	artifact, err := resourcehandoff.Encode(testGrant(time.Now().Add(time.Minute)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	artifact.Data[0] ^= 0xff
 
-	if _, err := Decode(artifact); !errors.Is(err, lifecycle.ErrIntegrity) {
+	if _, err := resourcehandoff.Decode(artifact); !errors.Is(err, lifecycle.ErrIntegrity) {
 		t.Fatalf("Decode error = %v, want %v", err, lifecycle.ErrIntegrity)
 	}
 }
@@ -29,15 +30,46 @@ func TestExporterRejectsRightsEscalation(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
 	claim := createClaim(t, store, []resources.Right{resources.RightUse}, time.Now().Add(time.Hour))
-	exporter := Exporter{Claims: store, Grants: store, Clock: fixedClock{at: time.Now()}}
+	exporter := resourcehandoff.Exporter{Claims: store, Grants: store, Clock: fixedClock{at: time.Now()}}
 
-	_, err := exporter.Export(ctx, TransferSource{
+	_, err := exporter.Export(ctx, resourcehandoff.TransferSource{
 		ClaimID: claim.ID,
 		To:      "bob",
 		Rights:  []resources.Right{resources.RightConfigure},
 	})
 	if !errors.Is(err, resources.ErrClaimConflict) {
 		t.Fatalf("Export error = %v, want %v", err, resources.ErrClaimConflict)
+	}
+}
+
+func TestExporterBindsGrantToActiveClaim(t *testing.T) {
+	ctx := context.Background()
+	store := openStore(t)
+	expires := time.Now().Add(time.Hour).UTC()
+	createClaim(t, store, []resources.Right{resources.RightUse, resources.RightTransfer}, expires)
+	now := time.Now()
+	exporter := resourcehandoff.Exporter{Claims: store, Grants: store, Clock: fixedClock{at: now}}
+
+	artifact, err := exporter.Export(ctx, resourcehandoff.TransferSource{
+		ClaimID: "claim-1",
+		To:      "bob",
+		Rights:  []resources.Right{resources.RightUse},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := resourcehandoff.Decode(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grant.ID == "" || grant.ID != resourcehandoff.NonceID(grant.Nonce) {
+		t.Fatalf("grant ID = %q nonce = %x, want ID bound to nonce", grant.ID, grant.Nonce)
+	}
+	if grant.ClaimID != "claim-1" || grant.From != "alice" || grant.To != "bob" || grant.Fence != 7 || !grant.ExpiresAt.Equal(expires) {
+		t.Fatalf("grant = %+v, want active claim owner/fence/expiry", grant)
+	}
+	if !sameRights(grant.Rights, []resources.Right{resources.RightUse}) {
+		t.Fatalf("grant rights = %v, want use only", grant.Rights)
 	}
 }
 
@@ -50,11 +82,11 @@ func TestAdoptConsumesGrantOnce(t *testing.T) {
 	if err := store.Issue(ctx, grant); err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := Encode(grant)
+	artifact, err := resourcehandoff.Encode(grant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	adopter := Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
+	adopter := resourcehandoff.Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
 
 	first, err := adopter.Adopt(ctx, artifact)
 	if err != nil {
@@ -63,8 +95,8 @@ func TestAdoptConsumesGrantOnce(t *testing.T) {
 	if first.Owner != "bob" || !sameRights(first.Rights, []resources.Right{resources.RightUse}) {
 		t.Fatalf("Adopt claim = %+v, want bob with use right", first)
 	}
-	if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, ErrGrantConsumed) {
-		t.Fatalf("second Adopt error = %v, want %v", err, ErrGrantConsumed)
+	if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resourcehandoff.ErrGrantConsumed) {
+		t.Fatalf("second Adopt error = %v, want %v", err, resourcehandoff.ErrGrantConsumed)
 	}
 }
 
@@ -81,26 +113,39 @@ func TestAdoptRejectsWrongRecipientAndNonce(t *testing.T) {
 	t.Run("recipient", func(t *testing.T) {
 		wrong := grant
 		wrong.To = "mallory"
-		artifact, err := Encode(wrong)
+		artifact, err := resourcehandoff.Encode(wrong)
 		if err != nil {
 			t.Fatal(err)
 		}
-		adopter := Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
+		adopter := resourcehandoff.Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
 		if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resources.ErrClaimConflict) {
 			t.Fatalf("Adopt error = %v, want %v", err, resources.ErrClaimConflict)
+		}
+	})
+
+	t.Run("fence", func(t *testing.T) {
+		wrong := grant
+		wrong.Fence = 8
+		artifact, err := resourcehandoff.Encode(wrong)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adopter := resourcehandoff.Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
+		if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resources.ErrStaleFence) {
+			t.Fatalf("Adopt error = %v, want %v", err, resources.ErrStaleFence)
 		}
 	})
 
 	t.Run("nonce", func(t *testing.T) {
 		wrong := grant
 		wrong.Nonce[0] ^= 0xff
-		artifact, err := Encode(wrong)
+		artifact, err := resourcehandoff.Encode(wrong)
 		if err != nil {
 			t.Fatal(err)
 		}
-		adopter := Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
-		if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resources.ErrClaimConflict) {
-			t.Fatalf("Adopt error = %v, want %v", err, resources.ErrClaimConflict)
+		adopter := resourcehandoff.Adopter{Grants: store, Clock: fixedClock{at: time.Now()}}
+		if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resourcehandoff.ErrInvalidGrant) {
+			t.Fatalf("Adopt error = %v, want %v", err, resourcehandoff.ErrInvalidGrant)
 		}
 	})
 }
@@ -114,14 +159,14 @@ func TestAdoptRejectsExpiredGrant(t *testing.T) {
 	if err := store.Issue(ctx, grant); err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := Encode(grant)
+	artifact, err := resourcehandoff.Encode(grant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	adopter := Adopter{Grants: store, Clock: fixedClock{at: expires}}
+	adopter := resourcehandoff.Adopter{Grants: store, Clock: fixedClock{at: expires}}
 
-	if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, ErrGrantExpired) {
-		t.Fatalf("Adopt error = %v, want %v", err, ErrGrantExpired)
+	if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resourcehandoff.ErrGrantExpired) {
+		t.Fatalf("Adopt error = %v, want %v", err, resourcehandoff.ErrGrantExpired)
 	}
 }
 
@@ -132,16 +177,16 @@ func TestProtocolTransfersThroughLifecycleTransport(t *testing.T) {
 	createClaim(t, store, []resources.Right{resources.RightUse, resources.RightTransfer}, expires)
 	clock := fixedClock{at: time.Now()}
 	transport := &recordingTransport{}
-	protocol, err := NewProtocol(
-		Exporter{Claims: store, Grants: store, Clock: clock},
+	protocol, err := resourcehandoff.NewProtocol(
+		resourcehandoff.Exporter{Claims: store, Grants: store, Clock: clock},
 		transport,
-		Adopter{Grants: store, Clock: clock},
+		resourcehandoff.Adopter{Grants: store, Clock: clock},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	claim, receipt, err := protocol.Transfer(ctx, TransferSource{
+	claim, receipt, err := protocol.Transfer(ctx, resourcehandoff.TransferSource{
 		ClaimID: "claim-1",
 		To:      "bob",
 		Rights:  []resources.Right{resources.RightUse},
@@ -188,16 +233,17 @@ func createClaim(t *testing.T, store resources.ClaimStore, rights []resources.Ri
 	return claim
 }
 
-func testGrant(expires time.Time) Grant {
-	return Grant{
-		ID:        "grant-1",
+func testGrant(expires time.Time) resourcehandoff.Grant {
+	nonce := [16]byte{1, 2, 3, 4}
+	return resourcehandoff.Grant{
+		ID:        resourcehandoff.NonceID(nonce),
 		ClaimID:   "claim-1",
 		From:      "alice",
 		To:        "bob",
 		Rights:    []resources.Right{resources.RightUse},
 		Fence:     coordination.FencingToken(7),
 		ExpiresAt: expires,
-		Nonce:     [16]byte{1, 2, 3, 4},
+		Nonce:     nonce,
 	}
 }
 
