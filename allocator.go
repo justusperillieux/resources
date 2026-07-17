@@ -27,7 +27,12 @@ type Allocator struct {
 	clock     Clock
 
 	mu     sync.Mutex
-	leases map[ClaimID]coordination.Lease
+	leases map[ClaimID]*trackedLease
+}
+
+type trackedLease struct {
+	claim Claim
+	lease coordination.Lease
 }
 
 func NewAllocator(inventory Inventory, store ClaimStore, backend coordination.Backend, clock Clock) (*Allocator, error) {
@@ -42,7 +47,7 @@ func NewAllocator(inventory Inventory, store ClaimStore, backend coordination.Ba
 		store:     store,
 		backend:   backend,
 		clock:     clock,
-		leases:    make(map[ClaimID]coordination.Lease),
+		leases:    make(map[ClaimID]*trackedLease),
 	}, nil
 }
 
@@ -71,7 +76,7 @@ func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequ
 	allocator.mu.Lock()
 	defer allocator.mu.Unlock()
 	info := lease.Info()
-	claim, err := allocator.store.Create(ctx, Claim{
+	claim, err := allocator.createClaim(ctx, Claim{
 		ID:             request.ClaimID,
 		ResourceID:     ranked.Descriptor.ID,
 		Owner:          request.Owner,
@@ -89,7 +94,9 @@ func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequ
 		return Claim{}, err
 	}
 
-	allocator.leases[claim.ID] = lease
+	record := &trackedLease{claim: claim, lease: lease}
+	allocator.leases[claim.ID] = record
+	go allocator.watchLease(claim.ID, record)
 	return claim, nil
 }
 
@@ -103,7 +110,7 @@ func (allocator *Allocator) Release(ctx context.Context, id ClaimID) error {
 
 	allocator.mu.Lock()
 	defer allocator.mu.Unlock()
-	lease := allocator.leases[id]
+	record := allocator.leases[id]
 	claim, err := allocator.store.Get(ctx, id)
 	if err != nil {
 		return err
@@ -112,22 +119,56 @@ func (allocator *Allocator) Release(ctx context.Context, id ClaimID) error {
 		if err := allocator.store.Release(ctx, id, claim.Fence, allocator.clock.Now()); err != nil {
 			return err
 		}
-	} else if lease == nil {
+	} else if record == nil {
 		return fmt.Errorf("%w: %q", ErrClaimNotActive, id)
 	}
 
-	if lease == nil {
+	if record == nil {
 		return nil
 	}
 	cleanupCtx, cancel := leaseCleanupContext(ctx)
 	defer cancel()
-	if err := lease.Release(cleanupCtx); err != nil && !errors.Is(err, coordination.ErrLeaseLost) {
+	if err := record.lease.Release(cleanupCtx); err != nil && !errors.Is(err, coordination.ErrLeaseLost) {
 		return fmt.Errorf("resources: release coordination lease for claim %q: %w", id, err)
 	}
-	if allocator.leases[id] == lease {
+	if allocator.leases[id] == record {
 		delete(allocator.leases, id)
 	}
 	return nil
+}
+
+func (allocator *Allocator) createClaim(ctx context.Context, claim Claim) (Claim, error) {
+	created, err := allocator.store.Create(ctx, claim)
+	if !errors.Is(err, ErrClaimConflict) {
+		return created, err
+	}
+
+	at := allocator.clock.Now()
+	active, activeErr := allocator.store.ActiveForResource(ctx, claim.ResourceID)
+	if activeErr != nil || active.LeaseExpiresAt.After(at) {
+		return Claim{}, err
+	}
+	releaseErr := allocator.store.Release(ctx, active.ID, active.Fence, at)
+	if releaseErr != nil && !errors.Is(releaseErr, ErrClaimNotActive) {
+		return Claim{}, errors.Join(err, releaseErr)
+	}
+	return allocator.store.Create(ctx, claim)
+}
+
+func (allocator *Allocator) watchLease(id ClaimID, record *trackedLease) {
+	<-record.lease.Done()
+
+	allocator.mu.Lock()
+	defer allocator.mu.Unlock()
+	if allocator.leases[id] != record {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), leaseCleanupTimeout)
+	defer cancel()
+	err := allocator.store.Release(ctx, id, record.claim.Fence, allocator.clock.Now())
+	if err == nil || errors.Is(err, ErrClaimNotActive) {
+		delete(allocator.leases, id)
+	}
 }
 
 func leaseCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {

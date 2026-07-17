@@ -210,7 +210,8 @@ func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fenc
 		return fmt.Errorf("%w: release requires claim ID, fence, and time", resources.ErrInvalidClaim)
 	}
 
-	return store.db.Update(func(tx *bbolt.Tx) error {
+	expired := false
+	err := store.db.Update(func(tx *bbolt.Tx) error {
 		claims := tx.Bucket(claimsBucket)
 		encoded := claims.Get(claimKey(id))
 		if encoded == nil {
@@ -220,13 +221,14 @@ func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fenc
 		if err != nil {
 			return err
 		}
-		if claim.State != resources.ClaimActive || !claim.LeaseExpiresAt.After(at) {
+		if claim.State != resources.ClaimActive {
 			return fmt.Errorf("%w: %q", resources.ErrClaimNotActive, id)
 		}
 		if fence != claim.Fence {
 			return fmt.Errorf("%w: claim %q has fence %d, got %d", resources.ErrStaleFence, id, claim.Fence, fence)
 		}
 
+		expired = !claim.LeaseExpiresAt.After(at)
 		claim.State = resources.ClaimReleased
 		claim.Revision++
 		updated, err := encodeClaim(claim)
@@ -238,6 +240,13 @@ func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fenc
 		}
 		return tx.Bucket(activeByResourceBucket).Delete(resourceKey(claim.ResourceID))
 	})
+	if err != nil {
+		return err
+	}
+	if expired {
+		return fmt.Errorf("%w: %q", resources.ErrClaimNotActive, id)
+	}
+	return nil
 }
 
 func encodeClaim(claim resources.Claim) ([]byte, error) {
