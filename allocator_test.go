@@ -316,6 +316,95 @@ func TestAllocatorBoundsFailedPersistenceCleanup(t *testing.T) {
 	}
 }
 
+func TestAllocatorLeaseLossReclaimsExpiredClaim(t *testing.T) {
+	clock := newMutableClock(time.Unix(20, 0))
+	store := newReleaseNotifyingStore()
+	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 60}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, clock)
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+	claim, err := allocator.Allocate(context.Background(), resources.AllocationRequest{
+		ClaimID: "claim",
+		Owner:   "owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+	clock.Set(claim.LeaseExpiresAt)
+	_, leases := backend.snapshot()
+	leases[0].lose()
+
+	select {
+	case <-store.releaseCalled:
+	case <-time.After(time.Second):
+		t.Fatal("lease loss did not trigger claim reclamation")
+	}
+	stored, err := store.Get(context.Background(), claim.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if stored.State != resources.ClaimReleased || stored.Revision != 2 {
+		t.Fatalf("claim after lease loss = %+v, want released revision 2", stored)
+	}
+	if _, err := store.ActiveForResource(context.Background(), claim.ResourceID); !errors.Is(err, resources.ErrClaimNotFound) {
+		t.Fatalf("ActiveForResource() error = %v, want ErrClaimNotFound", err)
+	}
+	if err := allocator.Release(context.Background(), claim.ID); !errors.Is(err, resources.ErrClaimNotActive) {
+		t.Fatalf("Release() after watcher cleanup error = %v, want ErrClaimNotActive", err)
+	}
+}
+
+func TestAllocatorReclaimsExpiredClaimAfterRestart(t *testing.T) {
+	store := memory.NewClaimStore()
+	expired := resources.Claim{
+		ID:             "expired",
+		ResourceID:     "resource-one",
+		Owner:          "old-owner",
+		Rights:         []resources.Right{resources.RightUse},
+		Fence:          9,
+		LeaseExpiresAt: time.Unix(100, 0),
+		State:          resources.ClaimActive,
+	}
+	if _, err := store.Create(context.Background(), expired); err != nil {
+		t.Fatalf("Create() expired claim error = %v", err)
+	}
+	backend := &allocatorBackend{now: time.Unix(101, 0), nextToken: 9}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, fixedClock{now: time.Unix(101, 0)})
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+
+	claim, err := allocator.Allocate(context.Background(), resources.AllocationRequest{
+		ClaimID: "replacement",
+		Owner:   "new-owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Allocate() error = %v", err)
+	}
+	if claim.Fence != 10 || claim.ResourceID != expired.ResourceID {
+		t.Fatalf("replacement claim = %+v, want resource-one fence 10", claim)
+	}
+	old, err := store.Get(context.Background(), expired.ID)
+	if err != nil {
+		t.Fatalf("Get() expired claim error = %v", err)
+	}
+	if old.State != resources.ClaimReleased || old.Revision != 2 {
+		t.Fatalf("expired claim = %+v, want released revision 2", old)
+	}
+	active, err := store.ActiveForResource(context.Background(), expired.ResourceID)
+	if err != nil {
+		t.Fatalf("ActiveForResource() error = %v", err)
+	}
+	if active.ID != claim.ID {
+		t.Fatalf("active claim = %q, want %q", active.ID, claim.ID)
+	}
+}
+
 type allocationResult struct {
 	claim resources.Claim
 	err   error
@@ -443,6 +532,16 @@ func (lease *allocatorLease) releaseAttemptsSnapshot() []releaseAttempt {
 	return append([]releaseAttempt(nil), lease.releaseAttempts...)
 }
 
+func (lease *allocatorLease) lose() {
+	lease.mu.Lock()
+	defer lease.mu.Unlock()
+	select {
+	case <-lease.done:
+	default:
+		close(lease.done)
+	}
+}
+
 func releasedCount(leases []*allocatorLease) int {
 	released := 0
 	for _, lease := range leases {
@@ -505,6 +604,43 @@ type cancelingCreateStore struct {
 func (store *cancelingCreateStore) Create(context.Context, resources.Claim) (resources.Claim, error) {
 	store.cancel()
 	return resources.Claim{}, resources.ErrClaimConflict
+}
+
+type mutableClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newMutableClock(now time.Time) *mutableClock {
+	return &mutableClock{now: now}
+}
+
+func (clock *mutableClock) Now() time.Time {
+	clock.mu.Lock()
+	defer clock.mu.Unlock()
+	return clock.now
+}
+
+func (clock *mutableClock) Set(now time.Time) {
+	clock.mu.Lock()
+	clock.now = now
+	clock.mu.Unlock()
+}
+
+type releaseNotifyingStore struct {
+	resources.ClaimStore
+	releaseCalled chan struct{}
+	once          sync.Once
+}
+
+func newReleaseNotifyingStore() *releaseNotifyingStore {
+	return &releaseNotifyingStore{ClaimStore: memory.NewClaimStore(), releaseCalled: make(chan struct{})}
+}
+
+func (store *releaseNotifyingStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
+	err := store.ClaimStore.Release(ctx, id, fence, at)
+	store.once.Do(func() { close(store.releaseCalled) })
+	return err
 }
 
 func (store *releaseOrderingStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {

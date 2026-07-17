@@ -209,7 +209,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
-	t.Run("rejects invalid missing and expired releases", func(t *testing.T) {
+	t.Run("rejects invalid and missing releases", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
 		claim := validClaim("claim", "resource", 9)
@@ -228,8 +228,30 @@ func Run(t *testing.T, factory Factory) {
 		if err := store.Release(ctx, "missing", claim.Fence, time.Unix(20, 0)); !errors.Is(err, resources.ErrClaimNotFound) {
 			t.Fatalf("missing Release() error = %v, want ErrClaimNotFound", err)
 		}
+	})
+
+	t.Run("reclaims an expired active claim while reporting not active", func(t *testing.T) {
+		ctx := context.Background()
+		store := factory(t)
+		claim := validClaim("claim", "resource", 9)
+		if _, err := store.Create(ctx, claim); err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
 		if err := store.Release(ctx, claim.ID, claim.Fence, time.Unix(100, 0)); !errors.Is(err, resources.ErrClaimNotActive) {
 			t.Fatalf("expired Release() error = %v, want ErrClaimNotActive", err)
+		}
+		released, err := store.Get(ctx, claim.ID)
+		if err != nil {
+			t.Fatalf("Get() error = %v", err)
+		}
+		if released.State != resources.ClaimReleased || released.Revision != 2 {
+			t.Fatalf("expired claim = %+v, want released revision 2", released)
+		}
+		if _, err := store.ActiveForResource(ctx, claim.ResourceID); !errors.Is(err, resources.ErrClaimNotFound) {
+			t.Fatalf("ActiveForResource() error = %v, want ErrClaimNotFound", err)
+		}
+		if _, err := store.Create(ctx, validClaim("replacement", claim.ResourceID, claim.Fence+1)); err != nil {
+			t.Fatalf("replacement Create() error = %v", err)
 		}
 	})
 
