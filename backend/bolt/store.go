@@ -10,15 +10,21 @@ import (
 
 	coordination "github.com/justusschock/go-distributed-coordination"
 	resources "github.com/justusschock/go-resources"
+	resourcehandoff "github.com/justusschock/go-resources/handoff"
 	bbolt "go.etcd.io/bbolt"
 )
 
-const claimVersion uint64 = 1
+const (
+	claimVersion uint64 = 1
+	grantVersion uint64 = 1
+)
 
 var (
 	claimsBucket           = []byte("claims")
 	activeByResourceBucket = []byte("active_by_resource")
 	fenceByResourceBucket  = []byte("fence_by_resource")
+	grantsBucket           = []byte("grants")
+	consumedGrantsBucket   = []byte("consumed_grants")
 )
 
 type ClaimStore struct {
@@ -28,6 +34,11 @@ type ClaimStore struct {
 type storedClaim struct {
 	Version uint64          `json:"version"`
 	Claim   resources.Claim `json:"claim"`
+}
+
+type storedGrant struct {
+	Version uint64                `json:"version"`
+	Grant   resourcehandoff.Grant `json:"grant"`
 }
 
 func Open(path string, timeout time.Duration) (*ClaimStore, error) {
@@ -40,7 +51,7 @@ func Open(path string, timeout time.Duration) (*ClaimStore, error) {
 	}
 	store := &ClaimStore{db: db}
 	if err := db.Update(func(tx *bbolt.Tx) error {
-		for _, name := range [][]byte{claimsBucket, activeByResourceBucket, fenceByResourceBucket} {
+		for _, name := range [][]byte{claimsBucket, activeByResourceBucket, fenceByResourceBucket, grantsBucket, consumedGrantsBucket} {
 			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 				return err
 			}
@@ -253,6 +264,134 @@ func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fenc
 	return nil
 }
 
+func (store *ClaimStore) Issue(ctx context.Context, grant resourcehandoff.Grant) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := resourcehandoff.ConsumeBindingForStore(grant); err != nil {
+		return err
+	}
+
+	return store.db.Update(func(tx *bbolt.Tx) error {
+		grants := tx.Bucket(grantsBucket)
+		if grants.Get(grantKey(grant.ID)) != nil {
+			return fmt.Errorf("%w: grant %q already exists", resources.ErrClaimConflict, grant.ID)
+		}
+		if tx.Bucket(consumedGrantsBucket).Get(grantKey(grant.ID)) != nil {
+			return fmt.Errorf("%w: %q", resourcehandoff.ErrGrantConsumed, grant.ID)
+		}
+
+		claims := tx.Bucket(claimsBucket)
+		encoded := claims.Get(claimKey(grant.ClaimID))
+		if encoded == nil {
+			return fmt.Errorf("%w: %q", resources.ErrClaimNotFound, grant.ClaimID)
+		}
+		claim, err := decodeClaim(encoded)
+		if err != nil {
+			return err
+		}
+		if claim.State != resources.ClaimActive || !claim.LeaseExpiresAt.Equal(grant.ExpiresAt) {
+			return fmt.Errorf("%w: %q", resources.ErrClaimNotActive, grant.ClaimID)
+		}
+		if claim.Owner != grant.From {
+			return fmt.Errorf("%w: claim %q is owned by %q", resources.ErrClaimConflict, grant.ClaimID, claim.Owner)
+		}
+		if claim.Fence != grant.Fence {
+			return fmt.Errorf("%w: claim %q has fence %d, got %d", resources.ErrStaleFence, grant.ClaimID, claim.Fence, grant.Fence)
+		}
+		if !rightsSubset(grant.Rights, claim.Rights) {
+			return fmt.Errorf("%w: issued rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
+		}
+
+		encodedGrant, err := encodeGrant(grant)
+		if err != nil {
+			return err
+		}
+		return grants.Put(grantKey(grant.ID), encodedGrant)
+	})
+}
+
+func (store *ClaimStore) Consume(ctx context.Context, id string, binding string, fence coordination.FencingToken, at time.Time) (resources.Claim, error) {
+	if err := ctx.Err(); err != nil {
+		return resources.Claim{}, err
+	}
+	if id == "" || binding == "" || fence == 0 || at.IsZero() {
+		return resources.Claim{}, fmt.Errorf("%w: consume requires grant ID, binding, fence, and time", resourcehandoff.ErrInvalidGrant)
+	}
+
+	var claim resources.Claim
+	err := store.db.Update(func(tx *bbolt.Tx) error {
+		grants := tx.Bucket(grantsBucket)
+		consumed := tx.Bucket(consumedGrantsBucket)
+		if consumed.Get(grantKey(id)) != nil {
+			return fmt.Errorf("%w: %q", resourcehandoff.ErrGrantConsumed, id)
+		}
+
+		encodedGrant := grants.Get(grantKey(id))
+		if encodedGrant == nil {
+			return fmt.Errorf("%w: %q", resources.ErrClaimNotFound, id)
+		}
+		grant, err := decodeGrant(encodedGrant)
+		if err != nil {
+			return err
+		}
+		expectedBinding, err := resourcehandoff.ConsumeBindingForStore(grant)
+		if err != nil {
+			return err
+		}
+		if expectedBinding != binding {
+			return fmt.Errorf("%w: grant %q binding mismatch", resources.ErrClaimConflict, id)
+		}
+		if grant.Fence != fence {
+			return fmt.Errorf("%w: grant %q has fence %d, got %d", resources.ErrStaleFence, id, grant.Fence, fence)
+		}
+		if !grant.ExpiresAt.After(at) {
+			return fmt.Errorf("%w: %q", resourcehandoff.ErrGrantExpired, id)
+		}
+
+		claims := tx.Bucket(claimsBucket)
+		encodedClaim := claims.Get(claimKey(grant.ClaimID))
+		if encodedClaim == nil {
+			return fmt.Errorf("%w: %q", resources.ErrClaimNotFound, grant.ClaimID)
+		}
+		claim, err = decodeClaim(encodedClaim)
+		if err != nil {
+			return err
+		}
+		if claim.State != resources.ClaimActive || !claim.LeaseExpiresAt.After(at) {
+			return fmt.Errorf("%w: %q", resources.ErrClaimNotActive, grant.ClaimID)
+		}
+		if claim.Fence != grant.Fence {
+			return fmt.Errorf("%w: claim %q has fence %d, got %d", resources.ErrStaleFence, grant.ClaimID, claim.Fence, grant.Fence)
+		}
+		if claim.Owner != grant.From {
+			return fmt.Errorf("%w: claim %q is owned by %q", resources.ErrClaimConflict, grant.ClaimID, claim.Owner)
+		}
+		if !rightsSubset(grant.Rights, claim.Rights) {
+			return fmt.Errorf("%w: grant rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
+		}
+
+		claim.Owner = grant.To
+		claim.Rights = slices.Clone(grant.Rights)
+		claim.Revision++
+		updatedClaim, err := encodeClaim(claim)
+		if err != nil {
+			return err
+		}
+		if err := claims.Put(claimKey(claim.ID), updatedClaim); err != nil {
+			return err
+		}
+		if err := consumed.Put(grantKey(id), []byte(at.UTC().Format(time.RFC3339Nano))); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return resources.Claim{}, err
+	}
+	return cloneClaim(claim), nil
+}
+
 func encodeClaim(claim resources.Claim) ([]byte, error) {
 	encoded, err := json.Marshal(storedClaim{Version: claimVersion, Claim: claim})
 	if err != nil {
@@ -270,6 +409,25 @@ func decodeClaim(encoded []byte) (resources.Claim, error) {
 		return resources.Claim{}, fmt.Errorf("%w: claim version %d", resources.ErrUnsupportedStoreVersion, stored.Version)
 	}
 	return stored.Claim, nil
+}
+
+func encodeGrant(grant resourcehandoff.Grant) ([]byte, error) {
+	encoded, err := json.Marshal(storedGrant{Version: grantVersion, Grant: grant})
+	if err != nil {
+		return nil, fmt.Errorf("resources bolt: encode grant %q: %w", grant.ID, err)
+	}
+	return encoded, nil
+}
+
+func decodeGrant(encoded []byte) (resourcehandoff.Grant, error) {
+	var stored storedGrant
+	if err := json.Unmarshal(encoded, &stored); err != nil {
+		return resourcehandoff.Grant{}, fmt.Errorf("resources bolt: decode grant: %w", err)
+	}
+	if stored.Version != grantVersion {
+		return resourcehandoff.Grant{}, fmt.Errorf("%w: grant version %d", resources.ErrUnsupportedStoreVersion, stored.Version)
+	}
+	return stored.Grant, nil
 }
 
 func decodeFence(encoded []byte) (coordination.FencingToken, error) {
@@ -361,9 +519,14 @@ func resourceKey(id resources.ResourceID) []byte {
 	return []byte(id)
 }
 
+func grantKey(id string) []byte {
+	return []byte(id)
+}
+
 func cloneClaim(claim resources.Claim) resources.Claim {
 	claim.Rights = slices.Clone(claim.Rights)
 	return claim
 }
 
 var _ resources.ClaimStore = (*ClaimStore)(nil)
+var _ resourcehandoff.GrantStore = (*ClaimStore)(nil)

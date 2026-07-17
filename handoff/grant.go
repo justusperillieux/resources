@@ -1,0 +1,283 @@
+package handoff
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"time"
+
+	coordination "github.com/justusschock/go-distributed-coordination"
+	lifecycle "github.com/justusschock/go-lifecycle"
+	lifecyclehandoff "github.com/justusschock/go-lifecycle/handoff"
+	resources "github.com/justusschock/go-resources"
+)
+
+const (
+	MediaType    = "application/vnd.justusschock.resource-grant+json"
+	mediaVersion = uint64(1)
+)
+
+var (
+	ErrInvalidGrant  = errors.New("resources handoff: invalid grant")
+	ErrGrantConsumed = errors.New("resources handoff: grant consumed")
+	ErrGrantExpired  = errors.New("resources handoff: grant expired")
+)
+
+type Grant struct {
+	ID        string
+	ClaimID   resources.ClaimID
+	From      string
+	To        string
+	Rights    []resources.Right
+	Fence     coordination.FencingToken
+	ExpiresAt time.Time
+	Nonce     [16]byte
+}
+
+type TransferSource struct {
+	ClaimID resources.ClaimID
+	To      string
+	Rights  []resources.Right
+}
+
+type GrantStore interface {
+	Issue(context.Context, Grant) error
+	Consume(context.Context, string, string, coordination.FencingToken, time.Time) (resources.Claim, error)
+}
+
+type Exporter struct {
+	Claims resources.ClaimStore
+	Grants GrantStore
+	Clock  resources.Clock
+}
+
+type Adopter struct {
+	Grants GrantStore
+	Clock  resources.Clock
+}
+
+type encodedGrant struct {
+	ID        string            `json:"id"`
+	ClaimID   resources.ClaimID `json:"claim_id"`
+	From      string            `json:"from"`
+	To        string            `json:"to"`
+	Rights    []resources.Right `json:"rights"`
+	Fence     uint64            `json:"fence"`
+	ExpiresAt string            `json:"expires_at"`
+	Nonce     string            `json:"nonce"`
+}
+
+func (exporter Exporter) Export(ctx context.Context, source TransferSource) (lifecyclehandoff.Artifact, error) {
+	if isNilCollaborator(exporter.Claims) {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: nil claim store", ErrInvalidGrant)
+	}
+	if isNilCollaborator(exporter.Grants) {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: nil grant store", ErrInvalidGrant)
+	}
+	if source.ClaimID == "" || source.To == "" || !validRights(source.Rights) {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: transfer source requires claim, recipient, and rights", ErrInvalidGrant)
+	}
+
+	now := now(exporter.Clock)
+	claim, err := exporter.Claims.Get(ctx, source.ClaimID)
+	if err != nil {
+		return lifecyclehandoff.Artifact{}, err
+	}
+	if claim.State != resources.ClaimActive || !claim.LeaseExpiresAt.After(now) {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: %q", resources.ErrClaimNotActive, source.ClaimID)
+	}
+	if claim.Owner == source.To {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: source and recipient owner are equal", ErrInvalidGrant)
+	}
+	if !rightsSubset(source.Rights, claim.Rights) {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: requested rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
+	}
+
+	nonce, err := randomNonce()
+	if err != nil {
+		return lifecyclehandoff.Artifact{}, err
+	}
+	grant := Grant{
+		ID:        NonceID(nonce),
+		ClaimID:   claim.ID,
+		From:      claim.Owner,
+		To:        source.To,
+		Rights:    slices.Clone(source.Rights),
+		Fence:     claim.Fence,
+		ExpiresAt: claim.LeaseExpiresAt.UTC(),
+		Nonce:     nonce,
+	}
+	if err := exporter.Grants.Issue(ctx, grant); err != nil {
+		return lifecyclehandoff.Artifact{}, err
+	}
+	return Encode(grant)
+}
+
+func (adopter Adopter) Adopt(ctx context.Context, artifact lifecyclehandoff.Artifact) (resources.Claim, error) {
+	if isNilCollaborator(adopter.Grants) {
+		return resources.Claim{}, fmt.Errorf("%w: nil grant store", ErrInvalidGrant)
+	}
+	grant, err := Decode(artifact)
+	if err != nil {
+		return resources.Claim{}, err
+	}
+	at := now(adopter.Clock)
+	if !grant.ExpiresAt.After(at) {
+		return resources.Claim{}, fmt.Errorf("%w: %q", ErrGrantExpired, grant.ID)
+	}
+	return adopter.Grants.Consume(ctx, grant.ID, consumeBinding(grant), grant.Fence, at)
+}
+
+func Encode(grant Grant) (lifecyclehandoff.Artifact, error) {
+	if err := validateGrant(grant); err != nil {
+		return lifecyclehandoff.Artifact{}, err
+	}
+	data, err := json.Marshal(encodedGrant{
+		ID:        grant.ID,
+		ClaimID:   grant.ClaimID,
+		From:      grant.From,
+		To:        grant.To,
+		Rights:    slices.Clone(grant.Rights),
+		Fence:     uint64(grant.Fence),
+		ExpiresAt: grant.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		Nonce:     hex.EncodeToString(grant.Nonce[:]),
+	})
+	if err != nil {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: encode: %v", ErrInvalidGrant, err)
+	}
+	return lifecyclehandoff.NewArtifact(MediaType, mediaVersion, data, map[string]string{"grant_id": grant.ID})
+}
+
+func Decode(artifact lifecyclehandoff.Artifact) (Grant, error) {
+	if err := artifact.Validate(); err != nil {
+		return Grant{}, err
+	}
+	if artifact.MediaType != MediaType || artifact.Version != mediaVersion {
+		return Grant{}, fmt.Errorf("%w: media type %q version %d", lifecycle.ErrInvalidArtifact, artifact.MediaType, artifact.Version)
+	}
+
+	var encoded encodedGrant
+	if err := json.Unmarshal(artifact.Data, &encoded); err != nil {
+		return Grant{}, fmt.Errorf("%w: decode: %v", ErrInvalidGrant, err)
+	}
+	expiresAt, err := time.Parse(time.RFC3339Nano, encoded.ExpiresAt)
+	if err != nil {
+		return Grant{}, fmt.Errorf("%w: invalid expiry: %v", ErrInvalidGrant, err)
+	}
+	nonceBytes, err := hex.DecodeString(encoded.Nonce)
+	if err != nil || len(nonceBytes) != 16 {
+		return Grant{}, fmt.Errorf("%w: invalid nonce", ErrInvalidGrant)
+	}
+	var nonce [16]byte
+	copy(nonce[:], nonceBytes)
+	grant := Grant{
+		ID:        encoded.ID,
+		ClaimID:   encoded.ClaimID,
+		From:      encoded.From,
+		To:        encoded.To,
+		Rights:    slices.Clone(encoded.Rights),
+		Fence:     coordination.FencingToken(encoded.Fence),
+		ExpiresAt: expiresAt.UTC(),
+		Nonce:     nonce,
+	}
+	if artifact.Metadata["grant_id"] != grant.ID {
+		return Grant{}, fmt.Errorf("%w: metadata grant ID mismatch", ErrInvalidGrant)
+	}
+	if err := validateGrant(grant); err != nil {
+		return Grant{}, err
+	}
+	return grant, nil
+}
+
+func NonceID(nonce [16]byte) string {
+	return hex.EncodeToString(nonce[:])
+}
+
+func ConsumeBindingForStore(grant Grant) (string, error) {
+	if err := validateGrant(grant); err != nil {
+		return "", err
+	}
+	return consumeBinding(grant), nil
+}
+
+func validateGrant(grant Grant) error {
+	if grant.ID == "" || grant.ClaimID == "" || grant.From == "" || grant.To == "" || grant.From == grant.To || grant.Fence == 0 || grant.ExpiresAt.IsZero() {
+		return fmt.Errorf("%w: ID, claim, owners, fence, and expiry are required", ErrInvalidGrant)
+	}
+	if grant.ID != NonceID(grant.Nonce) {
+		return fmt.Errorf("%w: grant ID is not bound to nonce", ErrInvalidGrant)
+	}
+	if !validRights(grant.Rights) {
+		return fmt.Errorf("%w: rights must be nonempty, unique, and known", ErrInvalidGrant)
+	}
+	return nil
+}
+
+func consumeBinding(grant Grant) string {
+	return grant.To + "\x00" + NonceID(grant.Nonce)
+}
+
+func randomNonce() ([16]byte, error) {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nonce, fmt.Errorf("%w: nonce: %v", ErrInvalidGrant, err)
+	}
+	return nonce, nil
+}
+
+func now(clock resources.Clock) time.Time {
+	if clock == nil {
+		return time.Now()
+	}
+	return clock.Now()
+}
+
+func validRights(rights []resources.Right) bool {
+	if len(rights) == 0 {
+		return false
+	}
+	seen := make(map[resources.Right]struct{}, len(rights))
+	for _, right := range rights {
+		switch right {
+		case resources.RightUse, resources.RightConfigure, resources.RightRelease, resources.RightTransfer:
+		default:
+			return false
+		}
+		if _, exists := seen[right]; exists {
+			return false
+		}
+		seen[right] = struct{}{}
+	}
+	return true
+}
+
+func rightsSubset(requested, owned []resources.Right) bool {
+	available := make(map[resources.Right]struct{}, len(owned))
+	for _, right := range owned {
+		available[right] = struct{}{}
+	}
+	for _, right := range requested {
+		if _, exists := available[right]; !exists {
+			return false
+		}
+	}
+	return true
+}
+
+func isNilCollaborator(collaborator any) bool {
+	if collaborator == nil {
+		return true
+	}
+	value := reflect.ValueOf(collaborator)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
+}
