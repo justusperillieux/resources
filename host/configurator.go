@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/justusschock/go-executor"
 	"github.com/justusschock/go-systemd"
@@ -38,16 +39,29 @@ type Configurator struct {
 }
 
 func NewConfigurator(executor executor.Executor, manager systemd.Manager, writer FileWriter) (*Configurator, error) {
-	if executor == nil {
+	if isNil(executor) {
 		return nil, errors.New("host: nil executor")
 	}
-	if manager == nil {
+	if isNil(manager) {
 		return nil, errors.New("host: nil systemd manager")
 	}
-	if writer == nil {
+	if isNil(writer) {
 		return nil, errors.New("host: nil file writer")
 	}
 	return &Configurator{executor: executor, manager: manager, writer: writer}, nil
+}
+
+func isNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }
 
 func (c *Configurator) Apply(ctx context.Context, plan Plan) error {

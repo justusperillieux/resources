@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/justusschock/go-executor"
 )
@@ -21,7 +22,7 @@ func (r Runner) Run(ctx context.Context, steps []Step) ([]executor.Result, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if r.Executor == nil {
+	if isNil(r.Executor) {
 		return nil, errors.New("bootstrap: nil executor")
 	}
 	if err := validateSteps(steps); err != nil {
@@ -39,6 +40,19 @@ func (r Runner) Run(ctx context.Context, steps []Step) ([]executor.Result, error
 		results = append(results, result)
 	}
 	return results, nil
+}
+
+func isNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }
 
 func validateSteps(steps []Step) error {

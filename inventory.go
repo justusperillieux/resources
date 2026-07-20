@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -29,11 +30,24 @@ func NewCollector(drivers []Driver, limit int) (*Collector, error) {
 		return nil, fmt.Errorf("%w: limit must be positive", ErrInvalidCollector)
 	}
 	for _, driver := range drivers {
-		if driver == nil {
+		if isNil(driver) {
 			return nil, fmt.Errorf("%w: nil driver", ErrInvalidCollector)
 		}
 	}
 	return &Collector{drivers: slices.Clone(drivers), limit: limit}, nil
+}
+
+func isNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }
 
 func (collector *Collector) List(ctx context.Context) ([]Descriptor, error) {

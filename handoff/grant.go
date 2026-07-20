@@ -234,7 +234,7 @@ func randomNonce() ([16]byte, error) {
 }
 
 func now(clock resources.Clock) time.Time {
-	if clock == nil {
+	if isNilCollaborator(clock) {
 		return time.Now()
 	}
 	return clock.Now()
