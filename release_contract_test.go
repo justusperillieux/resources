@@ -58,6 +58,7 @@ func TestReleaseContractGitHubActionsCI(t *testing.T) {
 		"permissions:",
 		"contents: read",
 		"secrets.GO_MODULES_TOKEN",
+		"umask 077",
 		"chmod 600 ~/.netrc",
 		"GOWORK=off go mod download",
 		"GOWORK=off go mod verify",
@@ -78,9 +79,13 @@ func TestReleaseContractGitHubActionsCI(t *testing.T) {
 	}
 
 	trapIndex := strings.Index(ci, "trap ")
+	umaskIndex := strings.Index(ci, "umask 077")
 	netrcIndex := strings.Index(ci, "cat > ~/.netrc")
 	if trapIndex < 0 || netrcIndex < 0 || trapIndex > netrcIndex {
 		t.Fatal("ci must install an EXIT trap before writing ~/.netrc")
+	}
+	if umaskIndex < 0 || netrcIndex < 0 || umaskIndex > netrcIndex {
+		t.Fatal("ci must set umask 077 before writing ~/.netrc")
 	}
 	if strings.Contains(ci, "echo $GO_MODULES_TOKEN") || strings.Contains(ci, "github.com/${{ secrets.GO_MODULES_TOKEN }}") {
 		t.Fatal("ci must not print tokens or embed token-bearing URLs")
