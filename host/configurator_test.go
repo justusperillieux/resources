@@ -33,7 +33,7 @@ func TestConfiguratorRendersBeforeReloadAndStart(t *testing.T) {
 		t.Fatalf("Apply() error = %v", err)
 	}
 
-	want := []string{"write:agent.service:0644", "reload", "enable:agent.service", "start:agent.service:replace"}
+	want := []string{"write:agent.service:0644", "reload", "enable:agent.service", "start:agent.service:replace", "wait:agent.service:done"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
@@ -78,7 +78,7 @@ func TestConfiguratorRunsPreflightAndPostflightAroundUnitMutation(t *testing.T) 
 		t.Fatalf("Apply() error = %v", err)
 	}
 
-	want := []string{"run:preflight", "write:agent.service:0644", "reload", "start:agent.service:replace", "run:postflight"}
+	want := []string{"run:preflight", "write:agent.service:0644", "reload", "start:agent.service:replace", "wait:agent.service:done", "run:postflight"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
@@ -113,7 +113,38 @@ func TestConfiguratorEnableOnlyWhenRequestedAndNeverDisables(t *testing.T) {
 		"reload",
 		"enable:enabled.service",
 		"start:enabled.service:replace",
+		"wait:enabled.service:done",
 		"start:runtime.service:replace",
+		"wait:runtime.service:done",
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events = %#v, want %#v", events, want)
+	}
+}
+
+func TestConfiguratorStopsAfterFailedStartJob(t *testing.T) {
+	events := []string{}
+	manager := recordingManager{events: &events, outcomes: map[systemd.UnitName]systemd.JobOutcome{
+		"one.service": systemd.JobOutcomeFailed,
+	}}
+	configurator, err := host.NewConfigurator(recordingExecutor{events: &events}, manager, recordingWriter{events: &events})
+	if err != nil {
+		t.Fatalf("NewConfigurator() error = %v", err)
+	}
+
+	err = configurator.Apply(context.Background(), host.Plan{
+		Units: []host.ManagedUnit{
+			{Unit: minimalUnit("one.service"), Path: "/etc/systemd/system/one.service"},
+			{Unit: minimalUnit("two.service"), Path: "/etc/systemd/system/two.service"},
+		},
+		Postflight: []executor.Command{{Path: "postflight"}},
+	})
+	if err == nil {
+		t.Fatal("Apply() error = nil, want failed job outcome")
+	}
+	want := []string{
+		"write:one.service:0644", "write:two.service:0644", "reload",
+		"start:one.service:replace", "wait:one.service:failed",
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
@@ -290,7 +321,8 @@ func (w recordingWriter) WriteAtomic(_ context.Context, path string, _ []byte, m
 }
 
 type recordingManager struct {
-	events *[]string
+	events   *[]string
+	outcomes map[systemd.UnitName]systemd.JobOutcome
 }
 
 func (recordingManager) Close() error { return nil }
@@ -339,6 +371,13 @@ func (recordingManager) StartTransient(context.Context, systemd.TransientUnit) (
 	return systemd.Job{}, errors.New("unexpected StartTransient")
 }
 
-func (recordingManager) Wait(context.Context, systemd.Job) (systemd.JobResult, error) {
-	return systemd.JobResult{}, errors.New("unexpected Wait")
+func (m recordingManager) Wait(_ context.Context, job systemd.Job) (systemd.JobResult, error) {
+	outcome := systemd.JobOutcomeDone
+	if configured, ok := m.outcomes[job.Unit]; ok {
+		outcome = configured
+	}
+	if m.events != nil {
+		*m.events = append(*m.events, "wait:"+string(job.Unit)+":"+string(outcome))
+	}
+	return systemd.JobResult{Job: job, Outcome: outcome}, nil
 }

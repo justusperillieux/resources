@@ -138,7 +138,7 @@ func Example_hostAndBootstrapComposition() {
 	}
 
 	fmt.Println(events)
-	// Output: [run:prepare-worker write:worker.service:0644 reload start:worker.service:replace run:join-worker]
+	// Output: [run:prepare-worker write:worker.service:0644 reload start:worker.service:replace wait:worker.service:done run:join-worker]
 }
 
 type exampleInventory []resources.Descriptor
@@ -220,6 +220,7 @@ func (*exampleManager) StartTransient(context.Context, systemd.TransientUnit) (s
 	return systemd.Job{}, errors.New("not used in example")
 }
 
-func (*exampleManager) Wait(context.Context, systemd.Job) (systemd.JobResult, error) {
-	return systemd.JobResult{}, errors.New("not used in example")
+func (m *exampleManager) Wait(_ context.Context, job systemd.Job) (systemd.JobResult, error) {
+	*m.events = append(*m.events, "wait:"+string(job.Unit)+":done")
+	return systemd.JobResult{Job: job, Outcome: systemd.JobOutcomeDone}, nil
 }
