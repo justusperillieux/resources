@@ -64,6 +64,10 @@ func TestReleaseContractGitHubActionsCI(t *testing.T) {
 		"GOWORK=off go mod verify",
 		"GOWORK=off go list -m all",
 		"GOWORK=off go mod tidy",
+		"rm -f ~/.netrc",
+		"unset GO_MODULES_TOKEN",
+		"export GOPROXY=off",
+		"export GOSUMDB=off",
 		"GOWORK=off go test -race ./... -count=1",
 		"GOWORK=off go vet ./...",
 	} {
@@ -89,6 +93,37 @@ func TestReleaseContractGitHubActionsCI(t *testing.T) {
 	}
 	if strings.Contains(ci, "echo $GO_MODULES_TOKEN") || strings.Contains(ci, "github.com/${{ secrets.GO_MODULES_TOKEN }}") {
 		t.Fatal("ci must not print tokens or embed token-bearing URLs")
+	}
+
+	credentialRemovalIndex := strings.Index(ci, "rm -f ~/.netrc\n          unset GO_MODULES_TOKEN")
+	if credentialRemovalIndex < 0 {
+		t.Fatal("ci must remove the netrc and unset GO_MODULES_TOKEN together")
+	}
+	for _, moduleCommand := range []string{
+		"GOWORK=off go mod download",
+		"GOWORK=off go mod verify",
+		"GOWORK=off go list -m all",
+		"GOWORK=off go mod tidy",
+	} {
+		if index := strings.Index(ci, moduleCommand); index < 0 || index > credentialRemovalIndex {
+			t.Fatalf("ci must complete %q before removing credentials", moduleCommand)
+		}
+	}
+	for _, repoCommand := range []string{
+		"GOWORK=off go test ./... -count=1",
+		"GOWORK=off go test -race ./... -count=1",
+		"GOWORK=off go vet ./...",
+	} {
+		if index := strings.Index(ci, repoCommand); index < credentialRemovalIndex {
+			t.Fatalf("ci must remove credentials before %q", repoCommand)
+		}
+	}
+	networkOffIndex := strings.Index(ci, "export GOPROXY=off\n          export GOSUMDB=off")
+	if networkOffIndex < credentialRemovalIndex {
+		t.Fatal("ci must disable module network access after removing credentials")
+	}
+	if testIndex := strings.Index(ci, "GOWORK=off go test ./... -count=1"); networkOffIndex > testIndex {
+		t.Fatal("ci must disable module network access before tests")
 	}
 }
 
