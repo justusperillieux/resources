@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Go ${{ matrix.go-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: [1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache: true
+
+      - name: Verify
+        env:
+          GO_MODULES_TOKEN: ${{ secrets.GO_MODULES_TOKEN }}
+          GOWORK: off
+          GOCACHE: ${{ runner.temp }}/go-build
+          GOMODCACHE: ${{ runner.temp }}/go-mod
+        run: |
+          set -eu
+
+          cleanup() {
+            rm -f ~/.netrc
+          }
+          trap cleanup EXIT
+
+          if [ -z "${GO_MODULES_TOKEN}" ]; then
+            echo "GO_MODULES_TOKEN is required for private module downloads"
+            exit 1
+          fi
+
+          cat > ~/.netrc <<EOF
+          machine github.com
+          login x-access-token
+          password ${GO_MODULES_TOKEN}
+          EOF
+          chmod 600 ~/.netrc
+
+          go env -w GOPRIVATE=github.com/justusschock/*
+          go env -w GONOSUMDB=github.com/justusschock/*
+
+          GOWORK=off go mod download
+          GOWORK=off go mod verify
+          GOWORK=off go list -m all
+          GOWORK=off go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+          unformatted="$(gofmt -l $(git ls-files '*.go'))"
+          if [ -n "${unformatted}" ]; then
+            printf 'gofmt required:\n%s\n' "${unformatted}"
+            exit 1
+          fi
+
+          GOWORK=off go test ./... -count=1
+          GOWORK=off go test -race ./... -count=1
+          GOWORK=off go vet ./...
