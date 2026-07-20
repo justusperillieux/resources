@@ -82,11 +82,11 @@ func Run(t *testing.T, factory Factory) {
 		if _, err := store.Create(ctx, first); err != nil {
 			t.Fatalf("first Create() error = %v", err)
 		}
-		if _, err := store.Create(ctx, first); !errors.Is(err, resources.ErrClaimConflict) {
-			t.Fatalf("duplicate Create() error = %v, want ErrClaimConflict", err)
+		if _, err := store.Create(ctx, first); !errors.Is(err, resources.ErrClaimConflict) || !errors.Is(err, resources.ErrClaimIDConflict) || errors.Is(err, resources.ErrResourceOccupied) {
+			t.Fatalf("duplicate Create() error = %v, want claim ID conflict only", err)
 		}
-		if _, err := store.Create(ctx, validClaim("claim-two", first.ResourceID, 10)); !errors.Is(err, resources.ErrClaimConflict) {
-			t.Fatalf("active resource Create() error = %v, want ErrClaimConflict", err)
+		if _, err := store.Create(ctx, validClaim("claim-two", first.ResourceID, 10)); !errors.Is(err, resources.ErrClaimConflict) || !errors.Is(err, resources.ErrResourceOccupied) || errors.Is(err, resources.ErrClaimIDConflict) {
+			t.Fatalf("active resource Create() error = %v, want occupied resource conflict only", err)
 		}
 		if err := store.Release(ctx, first.ID, first.Fence, time.Unix(20, 0)); err != nil {
 			t.Fatalf("Release() error = %v", err)

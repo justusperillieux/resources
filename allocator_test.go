@@ -100,6 +100,57 @@ func TestAllocatorConcurrentAllocationCreatesOneActiveClaim(t *testing.T) {
 	}
 }
 
+func TestAllocatorDoesNotReclaimExpiredClaimForDuplicateClaimID(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewClaimStore()
+	for _, claim := range []resources.Claim{
+		{
+			ID:             "duplicate",
+			ResourceID:     "resource-other",
+			Owner:          "owner-other",
+			Rights:         []resources.Right{resources.RightUse},
+			Fence:          1,
+			LeaseExpiresAt: time.Unix(100, 0),
+			State:          resources.ClaimActive,
+		},
+		{
+			ID:             "expired",
+			ResourceID:     "resource-one",
+			Owner:          "owner-expired",
+			Rights:         []resources.Right{resources.RightUse},
+			Fence:          2,
+			LeaseExpiresAt: time.Unix(20, 0),
+			State:          resources.ClaimActive,
+		},
+	} {
+		if _, err := store.Create(ctx, claim); err != nil {
+			t.Fatalf("Create(%q) error = %v", claim.ID, err)
+		}
+	}
+	backend := &allocatorBackend{now: time.Unix(30, 0), nextToken: 2}
+	allocator, err := resources.NewAllocator(singleResourceInventory(), store, backend, fixedClock{now: time.Unix(30, 0)})
+	if err != nil {
+		t.Fatalf("NewAllocator() error = %v", err)
+	}
+
+	_, err = allocator.Allocate(ctx, resources.AllocationRequest{
+		ClaimID: "duplicate",
+		Owner:   "new-owner",
+		Rights:  []resources.Right{resources.RightUse},
+		TTL:     time.Minute,
+	})
+	if !errors.Is(err, resources.ErrClaimIDConflict) {
+		t.Fatalf("Allocate() error = %v, want ErrClaimIDConflict", err)
+	}
+	expired, err := store.Get(ctx, "expired")
+	if err != nil {
+		t.Fatalf("Get(expired) error = %v", err)
+	}
+	if expired.State != resources.ClaimActive {
+		t.Fatalf("expired conflicting claim state = %q, want active", expired.State)
+	}
+}
+
 func TestAllocatorReleasePersistsBeforeReleasingLease(t *testing.T) {
 	store := &releaseOrderingStore{ClaimStore: memory.NewClaimStore()}
 	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 20}
