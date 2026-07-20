@@ -118,6 +118,35 @@ func TestClaimStorePersistsAcrossReopen(t *testing.T) {
 	}
 }
 
+func TestOpenRestrictsExistingDatabasePermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claims.db")
+	db, err := bbolt.Open(path, 0o644, &bbolt.Options{Timeout: time.Second})
+	if err != nil {
+		t.Fatalf("raw bbolt Open() error = %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("raw bbolt Close() error = %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatalf("Chmod() error = %v", err)
+	}
+
+	store, err := resourcebolt.Open(path, time.Second)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat() error = %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("database mode = %04o, want 0600", got)
+	}
+}
+
 func TestClaimStoreRejectsUnknownVersion(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "claims.db")
