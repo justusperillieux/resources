@@ -96,8 +96,16 @@ func (c *Configurator) Apply(ctx context.Context, plan Plan) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := c.manager.Start(ctx, unit.Unit.Name, systemd.JobModeReplace); err != nil {
+		job, err := c.manager.Start(ctx, unit.Unit.Name, systemd.JobModeReplace)
+		if err != nil {
 			return err
+		}
+		result, err := c.manager.Wait(ctx, job)
+		if err != nil {
+			return err
+		}
+		if result.Outcome != systemd.JobOutcomeDone {
+			return fmt.Errorf("host: start %q completed with outcome %q", unit.Unit.Name, result.Outcome)
 		}
 	}
 	for _, command := range plan.Postflight {
