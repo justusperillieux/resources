@@ -63,6 +63,11 @@ jobs:
           GOWORK=off go mod tidy
           git diff --exit-code -- go.mod go.sum
 
+          rm -f ~/.netrc
+          unset GO_MODULES_TOKEN
+          export GOPROXY=off
+          export GOSUMDB=off
+
           unformatted="$(gofmt -l $(git ls-files '*.go'))"
           if [ -n "${unformatted}" ]; then
             printf 'gofmt required:\n%s\n' "${unformatted}"
