@@ -189,6 +189,21 @@ func TestConfiguratorValidatesDependenciesAndPlan(t *testing.T) {
 			_, err := host.NewConfigurator(validExecutor, validManager, nil)
 			return err
 		},
+		"typed nil executor": func() error {
+			var collaborator *recordingExecutor
+			_, err := host.NewConfigurator(collaborator, validManager, validWriter)
+			return err
+		},
+		"typed nil manager": func() error {
+			var collaborator *recordingManager
+			_, err := host.NewConfigurator(validExecutor, collaborator, validWriter)
+			return err
+		},
+		"typed nil writer": func() error {
+			var collaborator *recordingWriter
+			_, err := host.NewConfigurator(validExecutor, validManager, collaborator)
+			return err
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := build(); err == nil {

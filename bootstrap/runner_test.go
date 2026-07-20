@@ -126,6 +126,15 @@ func TestRunnerHonorsCanceledContextBeforeRunningAnyCommand(t *testing.T) {
 	}
 }
 
+func TestRunnerRejectsTypedNilExecutor(t *testing.T) {
+	var collaborator *recordingExecutor
+	runner := bootstrap.Runner{Executor: collaborator}
+
+	if _, err := runner.Run(context.Background(), []bootstrap.Step{{Name: "prepare", Command: executorCommand("prepare")}}); err == nil {
+		t.Fatal("Run() error = nil, want nil executor error")
+	}
+}
+
 func executorCommand(path string) executor.Command {
 	return executor.Command{Path: path}
 }

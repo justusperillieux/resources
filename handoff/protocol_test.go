@@ -89,6 +89,22 @@ func TestExporterBindsGrantToActiveClaim(t *testing.T) {
 	}
 }
 
+func TestExporterTreatsTypedNilOptionalClockAsDefault(t *testing.T) {
+	ctx := context.Background()
+	store := openStore(t)
+	createClaim(t, store, []resources.Right{resources.RightUse, resources.RightTransfer}, time.Now().Add(time.Hour))
+	var clock *fixedClock
+	exporter := resourcehandoff.Exporter{Claims: store, Grants: store, Clock: clock}
+
+	if _, err := exporter.Export(ctx, resourcehandoff.TransferSource{
+		ClaimID: "claim-1",
+		To:      "bob",
+		Rights:  []resources.Right{resources.RightUse},
+	}); err != nil {
+		t.Fatalf("Export() error = %v", err)
+	}
+}
+
 func TestAdoptConsumesGrantOnce(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)

@@ -105,6 +105,10 @@ func TestCollectorRejectsInvalidInputAndDuplicateResources(t *testing.T) {
 	if _, err := resources.NewCollector([]resources.Driver{nil}, 1); !errors.Is(err, resources.ErrInvalidCollector) {
 		t.Fatalf("NewCollector(nil driver) error = %v, want ErrInvalidCollector", err)
 	}
+	var typedNil *fakeDriver
+	if _, err := resources.NewCollector([]resources.Driver{typedNil}, 1); !errors.Is(err, resources.ErrInvalidCollector) {
+		t.Fatalf("NewCollector(typed nil driver) error = %v, want ErrInvalidCollector", err)
+	}
 
 	descriptor := resources.Descriptor{ID: "gpu-1", Kind: "accelerator", Provider: "local"}
 	c, err := resources.NewCollector([]resources.Driver{
