@@ -194,6 +194,9 @@ func (store *ClaimStore) Transfer(ctx context.Context, request resources.Transfe
 		if request.From != claim.Owner {
 			return fmt.Errorf("%w: claim %q is owned by %q", resources.ErrClaimConflict, request.ClaimID, claim.Owner)
 		}
+		if !slices.Contains(claim.Rights, resources.RightTransfer) {
+			return fmt.Errorf("%w: claim %q lacks transfer right", resources.ErrClaimConflict, request.ClaimID)
+		}
 		if !rightsSubset(request.Rights, claim.Rights) {
 			return fmt.Errorf("%w: transferred rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
 		}
@@ -299,6 +302,9 @@ func (store *ClaimStore) Issue(ctx context.Context, grant resourcehandoff.Grant)
 		if claim.Fence != grant.Fence {
 			return fmt.Errorf("%w: claim %q has fence %d, got %d", resources.ErrStaleFence, grant.ClaimID, claim.Fence, grant.Fence)
 		}
+		if !slices.Contains(claim.Rights, resources.RightTransfer) {
+			return fmt.Errorf("%w: claim %q lacks transfer right", resources.ErrClaimConflict, grant.ClaimID)
+		}
 		if !rightsSubset(grant.Rights, claim.Rights) {
 			return fmt.Errorf("%w: issued rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
 		}
@@ -366,6 +372,9 @@ func (store *ClaimStore) Consume(ctx context.Context, id string, binding string,
 		}
 		if claim.Owner != grant.From {
 			return fmt.Errorf("%w: claim %q is owned by %q", resources.ErrClaimConflict, grant.ClaimID, claim.Owner)
+		}
+		if !slices.Contains(claim.Rights, resources.RightTransfer) {
+			return fmt.Errorf("%w: claim %q lacks transfer right", resources.ErrClaimConflict, grant.ClaimID)
 		}
 		if !rightsSubset(grant.Rights, claim.Rights) {
 			return fmt.Errorf("%w: grant rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)

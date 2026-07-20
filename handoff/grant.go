@@ -94,6 +94,9 @@ func (exporter Exporter) Export(ctx context.Context, source TransferSource) (lif
 	if claim.Owner == source.To {
 		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: source and recipient owner are equal", ErrInvalidGrant)
 	}
+	if !slices.Contains(claim.Rights, resources.RightTransfer) {
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: claim %q lacks transfer right", resources.ErrClaimConflict, source.ClaimID)
+	}
 	if !rightsSubset(source.Rights, claim.Rights) {
 		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: requested rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
 	}

@@ -115,6 +115,9 @@ func (store *ClaimStore) Transfer(ctx context.Context, request resources.Transfe
 	if request.From != claim.Owner {
 		return resources.Claim{}, fmt.Errorf("%w: claim %q is owned by %q", resources.ErrClaimConflict, request.ClaimID, claim.Owner)
 	}
+	if !slices.Contains(claim.Rights, resources.RightTransfer) {
+		return resources.Claim{}, fmt.Errorf("%w: claim %q lacks transfer right", resources.ErrClaimConflict, request.ClaimID)
+	}
 	if !rightsSubset(request.Rights, claim.Rights) {
 		return resources.Claim{}, fmt.Errorf("%w: transferred rights are not owned by %q", resources.ErrClaimConflict, claim.Owner)
 	}
