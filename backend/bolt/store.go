@@ -86,10 +86,10 @@ func (store *ClaimStore) Create(ctx context.Context, claim resources.Claim) (res
 		active := tx.Bucket(activeByResourceBucket)
 		fences := tx.Bucket(fenceByResourceBucket)
 		if claims.Get(claimKey(claim.ID)) != nil {
-			return fmt.Errorf("%w: claim %q already exists", resources.ErrClaimConflict, claim.ID)
+			return fmt.Errorf("%w: %w: claim %q already exists", resources.ErrClaimConflict, resources.ErrClaimIDConflict, claim.ID)
 		}
 		if activeID := active.Get(resourceKey(claim.ResourceID)); activeID != nil {
-			return fmt.Errorf("%w: resource %q is active under claim %q", resources.ErrClaimConflict, claim.ResourceID, activeID)
+			return fmt.Errorf("%w: %w: resource %q is active under claim %q", resources.ErrClaimConflict, resources.ErrResourceOccupied, claim.ResourceID, activeID)
 		}
 		maxFence, err := decodeFence(fences.Get(resourceKey(claim.ResourceID)))
 		if err != nil {

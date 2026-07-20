@@ -161,7 +161,7 @@ func (allocator *Allocator) Release(ctx context.Context, id ClaimID) error {
 
 func (allocator *Allocator) createClaim(ctx context.Context, claim Claim) (Claim, error) {
 	created, err := allocator.store.Create(ctx, claim)
-	if !errors.Is(err, ErrClaimConflict) {
+	if !errors.Is(err, ErrResourceOccupied) {
 		return created, err
 	}
 

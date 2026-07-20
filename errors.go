@@ -12,6 +12,8 @@ var (
 	ErrClaimNotFound           = errors.New("resources: claim not found")
 	ErrClaimNotActive          = errors.New("resources: claim not active")
 	ErrClaimConflict           = errors.New("resources: claim conflict")
+	ErrClaimIDConflict         = errors.New("resources: claim ID conflict")
+	ErrResourceOccupied        = errors.New("resources: resource occupied")
 	ErrStaleFence              = errors.New("resources: stale fence")
 	ErrInvalidAllocator        = errors.New("resources: invalid allocator")
 	ErrUnsupportedStoreVersion = errors.New("resources: unsupported store version")

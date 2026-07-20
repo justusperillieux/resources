@@ -37,10 +37,10 @@ func (store *ClaimStore) Create(ctx context.Context, claim resources.Claim) (res
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if _, exists := store.claims[claim.ID]; exists {
-		return resources.Claim{}, fmt.Errorf("%w: claim %q already exists", resources.ErrClaimConflict, claim.ID)
+		return resources.Claim{}, fmt.Errorf("%w: %w: claim %q already exists", resources.ErrClaimConflict, resources.ErrClaimIDConflict, claim.ID)
 	}
 	if activeID, exists := store.active[claim.ResourceID]; exists {
-		return resources.Claim{}, fmt.Errorf("%w: resource %q is active under claim %q", resources.ErrClaimConflict, claim.ResourceID, activeID)
+		return resources.Claim{}, fmt.Errorf("%w: %w: resource %q is active under claim %q", resources.ErrClaimConflict, resources.ErrResourceOccupied, claim.ResourceID, activeID)
 	}
 	if claim.Fence <= store.maxFence[claim.ResourceID] {
 		return resources.Claim{}, fmt.Errorf("%w: resource %q fence %d is not greater than %d", resources.ErrStaleFence, claim.ResourceID, claim.Fence, store.maxFence[claim.ResourceID])
