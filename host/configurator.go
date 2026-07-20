@@ -179,6 +179,9 @@ func (OSFileWriter) WriteAtomic(ctx context.Context, path string, data []byte, m
 	if err := temp.Close(); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := os.Rename(tempPath, path); err != nil {
 		return err
 	}
