@@ -42,6 +42,22 @@ func TestExporterRejectsRightsEscalation(t *testing.T) {
 	}
 }
 
+func TestExporterRequiresCurrentTransferRight(t *testing.T) {
+	ctx := context.Background()
+	store := openStore(t)
+	claim := createClaim(t, store, []resources.Right{resources.RightUse}, time.Now().Add(time.Hour))
+	exporter := resourcehandoff.Exporter{Claims: store, Grants: store, Clock: fixedClock{at: time.Now()}}
+
+	_, err := exporter.Export(ctx, resourcehandoff.TransferSource{
+		ClaimID: claim.ID,
+		To:      "bob",
+		Rights:  []resources.Right{resources.RightUse},
+	})
+	if !errors.Is(err, resources.ErrClaimConflict) {
+		t.Fatalf("Export error = %v, want ErrClaimConflict", err)
+	}
+}
+
 func TestExporterBindsGrantToActiveClaim(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -97,6 +113,45 @@ func TestAdoptConsumesGrantOnce(t *testing.T) {
 	}
 	if _, err := adopter.Adopt(ctx, artifact); !errors.Is(err, resourcehandoff.ErrGrantConsumed) {
 		t.Fatalf("second Adopt error = %v, want %v", err, resourcehandoff.ErrGrantConsumed)
+	}
+}
+
+func TestAdoptedFiniteRightsCannotBeHandedOffAgain(t *testing.T) {
+	ctx := context.Background()
+	store := openStore(t)
+	expires := time.Now().Add(time.Hour)
+	createClaim(t, store, []resources.Right{resources.RightUse, resources.RightTransfer}, expires)
+	grant := testGrant(expires)
+	if err := store.Issue(ctx, grant); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := resourcehandoff.Encode(grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := fixedClock{at: time.Now()}
+	if _, err := (resourcehandoff.Adopter{Grants: store, Clock: clock}).Adopt(ctx, artifact); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = (resourcehandoff.Exporter{Claims: store, Grants: store, Clock: clock}).Export(ctx, resourcehandoff.TransferSource{
+		ClaimID: "claim-1",
+		To:      "carol",
+		Rights:  []resources.Right{resources.RightUse},
+	})
+	if !errors.Is(err, resources.ErrClaimConflict) {
+		t.Fatalf("second Export error = %v, want ErrClaimConflict", err)
+	}
+}
+
+func TestGrantStoreIssueRequiresCurrentTransferRight(t *testing.T) {
+	ctx := context.Background()
+	store := openStore(t)
+	expires := time.Now().Add(time.Hour)
+	createClaim(t, store, []resources.Right{resources.RightUse}, expires)
+
+	if err := store.Issue(ctx, testGrant(expires)); !errors.Is(err, resources.ErrClaimConflict) {
+		t.Fatalf("Issue error = %v, want ErrClaimConflict", err)
 	}
 }
 

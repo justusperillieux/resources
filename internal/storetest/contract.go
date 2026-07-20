@@ -105,7 +105,11 @@ func Run(t *testing.T, factory Factory) {
 	t.Run("transfers a finite rights subset", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
-		claim := validClaim("claim", "resource", 7)
+		claim := claimWithRights(validClaim("claim", "resource", 7), []resources.Right{
+			resources.RightUse,
+			resources.RightRelease,
+			resources.RightTransfer,
+		})
 		if _, err := store.Create(ctx, claim); err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -132,6 +136,27 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if !slices.Equal(got.Rights, []resources.Right{resources.RightUse}) {
 			t.Fatalf("Get() Rights = %v, want [use]", got.Rights)
+		}
+	})
+
+	t.Run("rejects transfer without current transfer right", func(t *testing.T) {
+		ctx := context.Background()
+		store := factory(t)
+		claim := validClaim("claim", "resource", 7)
+		if _, err := store.Create(ctx, claim); err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+
+		_, err := store.Transfer(ctx, resources.TransferRequest{
+			ClaimID: claim.ID,
+			From:    claim.Owner,
+			To:      "owner-two",
+			Rights:  []resources.Right{resources.RightUse},
+			Fence:   claim.Fence,
+			At:      time.Unix(20, 0),
+		})
+		if !errors.Is(err, resources.ErrClaimConflict) {
+			t.Fatalf("Transfer() error = %v, want ErrClaimConflict", err)
 		}
 	})
 
