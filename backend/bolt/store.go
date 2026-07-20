@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -48,6 +49,10 @@ func Open(path string, timeout time.Duration) (*ClaimStore, error) {
 	db, err := bbolt.Open(path, 0o600, &bbolt.Options{Timeout: timeout})
 	if err != nil {
 		return nil, fmt.Errorf("resources bolt: open: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("resources bolt: restrict permissions: %w", err)
 	}
 	store := &ClaimStore{db: db}
 	if err := db.Update(func(tx *bbolt.Tx) error {
