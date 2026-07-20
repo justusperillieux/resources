@@ -46,6 +46,7 @@ jobs:
             exit 1
           fi
 
+          umask 077
           cat > ~/.netrc <<EOF
           machine github.com
           login x-access-token
