@@ -212,6 +212,5 @@ func (OSFileWriter) WriteAtomic(ctx context.Context, path string, data []byte, m
 	if err != nil {
 		return err
 	}
-	defer dirFile.Close()
-	return dirFile.Sync()
+	return errors.Join(dirFile.Sync(), dirFile.Close())
 }
