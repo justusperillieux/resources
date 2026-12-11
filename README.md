@@ -1,18 +1,29 @@
-# go-resources
+# resources
 
-Neutral resource discovery, selection, fenced claims, host configuration, and bootstrap contracts for Go.
+`resources` is a Go library of neutral contracts for working with compute
+resources: discovering them through drivers, selecting one by facts,
+capacity and scores, claiming it with a fenced, durable claim, handing a
+claim's rights to another owner, and configuring a host and bootstrapping a
+guest through injected executors and systemd managers. It is for Go
+developers who build schedulers, provisioners and agents and want those
+steps as small, testable building blocks without a vendor, cloud or
+orchestrator dependency.
 
 ## Installation
 
-`go-resources` targets Go 1.22+.
-
 ```bash
-go get github.com/justusperillieux/resources@v0.2.0
+go get github.com/justusperillieux/resources@v0.1.0
 ```
+
+Requires Go 1.25 or newer.
 
 ## Discovery and selection
 
-Drivers return neutral `resources.Descriptor` values. An inventory can then select an available descriptor by facts, capacity, and scoring rules.
+Drivers return neutral `resources.Descriptor` values. A `resources.Collector`
+queries every driver with bounded concurrency, validates the descriptors,
+rejects duplicate IDs and lists them sorted by ID. Any `resources.Inventory`
+can then select an available descriptor by facts, capacity and scoring
+rules:
 
 ```go
 inventory := exampleInventory{
@@ -59,11 +70,17 @@ selected, err := resources.Select(ctx, inventory, resources.Request{
 })
 ```
 
-`resources.Select` filters unavailable or under-capacity descriptors, delegates fact matching and scoring to `go-selection`, and returns the highest-ranked candidate.
+`resources.Select` filters out unavailable and under-capacity descriptors,
+delegates fact matching and scoring to
+[`selection`](https://github.com/justusperillieux/selection), and returns
+the highest-ranked candidate with its score and explanation codes.
 
 ## Fenced allocation
 
-`resources.NewAllocator` composes an inventory, a claim store, and a coordination backend. `Allocate` persists one active claim and returns the coordination fencing token with the claim.
+`resources.NewAllocator` composes an inventory, a claim store and a
+coordination backend. `Allocate` selects a resource, acquires its
+coordination lease, persists one active claim and returns the lease's
+fencing token with the claim.
 
 ```go
 store := memory.NewClaimStore()
@@ -85,16 +102,43 @@ claim, err := allocator.Allocate(ctx, resources.AllocationRequest{
 if err != nil {
 	return err
 }
-defer allocator.Release(context.Background(), claim.ID)
+defer func() {
+	if err := allocator.Release(context.Background(), claim.ID); err != nil {
+		log.Print(err)
+	}
+}()
 
 fmt.Println(claim.ResourceID, claim.Fence)
 ```
 
-The claim store rejects stale fencing tokens and conflicting active claims. The allocator releases the durable claim before releasing its coordination lease.
+The claim store rejects stale fencing tokens and conflicting active claims.
+The allocator releases the durable claim before releasing its coordination
+lease, and releases the claim when the lease is lost. An active claim whose
+lease has expired is reclaimed by the next allocation of its resource.
+
+Two claim stores are included: `backend/memory` for tests and single
+processes, and `backend/bolt`, a durable store in a bbolt file that also
+stores handoff grants.
+
+## Claim handoff
+
+Package `handoff` transfers some or all of a claim's rights to another owner
+as a `lifecycle` handoff artifact. The exporter issues a single-use grant
+bound to the claim's current owner, fence and lease expiry and to a random
+nonce; the adopter consumes it exactly once, before the grant expires, and
+the claim store moves the claim to the recipient. Only a claim that holds
+`resources.RightTransfer` can be handed off, and the recipient never gets
+rights the source did not hold.
 
 ## Host configuration and bootstrap
 
-Host configuration and bootstrap are separate boundaries. The host package renders and applies a plan through supplied executor, unit manager, and file writer implementations. The bootstrap package runs ordered guest-side steps through a supplied executor.
+Host configuration and bootstrap are separate boundaries. The `host` package
+renders and applies a plan through supplied executor, unit manager and file
+writer implementations: it renders every unit before it changes anything,
+runs the preflight commands, writes the unit files atomically, reloads the
+manager, enables the units that ask for it, starts every unit and waits for
+its job, and finally runs the postflight commands. The `bootstrap` package
+runs ordered guest-side steps through a supplied executor.
 
 ```go
 configurator, err := host.NewConfigurator(commandRunner, manager, writer)
@@ -126,6 +170,37 @@ _, err = runner.Run(ctx, []bootstrap.Step{{
 }})
 ```
 
+`host.OSFileWriter` writes unit files atomically on the local file system.
+
+## Packages
+
+- `resources`: descriptors, drivers, the collector and inventory, selection,
+  claims and rights, the `ClaimStore` contract, the allocator and the
+  sentinel errors.
+- `backend/memory`: an in-memory `ClaimStore`.
+- `backend/bolt`: a durable `ClaimStore` and handoff `GrantStore` in a bbolt
+  file.
+- `handoff`: single-use claim handoff grants as `lifecycle` artifacts.
+- `host`: host configuration plans with systemd units.
+- `bootstrap`: ordered guest bootstrap steps.
+
+## Dependencies
+
+- [`github.com/justusperillieux/selection`](https://github.com/justusperillieux/selection)
+  `v0.1.0` for fact matching and ranking.
+- [`github.com/justusperillieux/distributed-coordination`](https://github.com/justusperillieux/distributed-coordination)
+  `v0.2.0` for leases and fencing tokens.
+- [`github.com/justusperillieux/concurrency`](https://github.com/justusperillieux/concurrency)
+  `v0.2.0` for bounded parallel discovery.
+- [`github.com/justusperillieux/lifecycle`](https://github.com/justusperillieux/lifecycle)
+  `v0.2.0` for handoff artifacts and transports.
+- [`github.com/justusperillieux/executor`](https://github.com/justusperillieux/executor)
+  `v0.2.0` for commands.
+- [`github.com/justusperillieux/systemd`](https://github.com/justusperillieux/systemd)
+  `v0.1.0` for units and the unit manager contract.
+- [`go.etcd.io/bbolt`](https://github.com/etcd-io/bbolt) for the durable
+  claim store.
+
 ## Release boundaries
 
 - No vendor drivers.
@@ -134,16 +209,23 @@ _, err = runner.Run(ctx, []bootstrap.Step{{
 - No diagnostics adapters.
 - No external APIs.
 
-Concrete adapters and service-specific integrations should live outside this module and import these neutral contracts.
+Concrete adapters and service-specific integrations should live outside this
+module and import these neutral contracts.
 
-## Development
+## Documentation
 
-```bash
-GOWORK=off go test ./...
-GOWORK=off go test -race ./...
-GOWORK=off go vet ./...
-```
+- API reference: [pkg.go.dev/github.com/justusperillieux/resources](https://pkg.go.dev/github.com/justusperillieux/resources)
+- Requirements and design decisions: [docs/README.md](docs/README.md)
+  (PRD and ADRs)
+
+## Contributing
+
+Contributions are welcome through pull requests; nothing is pushed to `main`
+directly. Read [AGENTS.md](AGENTS.md) first: it describes the docs-first
+process, the public API rules and the checks to run before opening a pull
+request.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and
+[NOTICE](NOTICE).

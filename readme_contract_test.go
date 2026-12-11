@@ -14,8 +14,8 @@ func TestREADMEContract(t *testing.T) {
 	readme := string(data)
 
 	required := []string{
-		"Go 1.22+",
-		"go get github.com/justusperillieux/resources@v0.2.0",
+		"Go 1.25 or newer",
+		"go get github.com/justusperillieux/resources@v0.1.0",
 		"Discovery and selection",
 		"Fenced allocation",
 		"Host configuration and bootstrap",
@@ -38,6 +38,8 @@ func TestREADMEContract(t *testing.T) {
 
 	forbidden := []string{
 		"Grid",
+		"private",
+		"go-resources",
 		"Kubernetes",
 		"k8s",
 		"vendor-specific",
