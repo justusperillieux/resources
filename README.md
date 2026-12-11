@@ -12,7 +12,7 @@ orchestrator dependency.
 ## Installation
 
 ```bash
-go get github.com/justusperillieux/resources@v0.1.0
+go get github.com/justusperillieux/resources@v0.1.2
 ```
 
 Requires Go 1.25 or newer.
@@ -187,17 +187,17 @@ _, err = runner.Run(ctx, []bootstrap.Step{{
 ## Dependencies
 
 - [`github.com/justusperillieux/selection`](https://github.com/justusperillieux/selection)
-  `v0.1.0` for fact matching and ranking.
+  `v0.2.1` for fact matching and ranking.
 - [`github.com/justusperillieux/distributed-coordination`](https://github.com/justusperillieux/distributed-coordination)
-  `v0.2.0` for leases and fencing tokens.
+  `v0.2.1` for leases and fencing tokens.
 - [`github.com/justusperillieux/concurrency`](https://github.com/justusperillieux/concurrency)
-  `v0.2.0` for bounded parallel discovery.
+  `v0.4.0` for bounded parallel discovery.
 - [`github.com/justusperillieux/lifecycle`](https://github.com/justusperillieux/lifecycle)
-  `v0.2.0` for handoff artifacts and transports.
+  `v0.2.1` for handoff artifacts and transports.
 - [`github.com/justusperillieux/executor`](https://github.com/justusperillieux/executor)
-  `v0.3.0` for commands.
+  `v0.4.0` for commands.
 - [`github.com/justusperillieux/systemd`](https://github.com/justusperillieux/systemd)
-  `v0.1.0` for units and the unit manager contract.
+  `v0.1.1` for units and the unit manager contract.
 - [`go.etcd.io/bbolt`](https://github.com/etcd-io/bbolt) for the durable
   claim store.
 
