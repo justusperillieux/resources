@@ -8,6 +8,12 @@ While the major version is `0`, a minor release may break the API.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
+### Changed
+
+- Update the executor dependency to v0.3.0.
+
 ## [0.1.0] - 2026-12-11
 
 First public release.
@@ -52,5 +58,6 @@ Requires Go 1.25 or newer, `github.com/justusperillieux/concurrency`,
 `distributed-coordination`, `executor` and `lifecycle` v0.2.0, and
 `github.com/justusperillieux/selection` and `systemd` v0.1.0.
 
-[Unreleased]: https://github.com/justusperillieux/resources/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/justusperillieux/resources/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/justusperillieux/resources/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/justusperillieux/resources/releases/tag/v0.1.0

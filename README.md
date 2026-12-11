@@ -195,7 +195,7 @@ _, err = runner.Run(ctx, []bootstrap.Step{{
 - [`github.com/justusperillieux/lifecycle`](https://github.com/justusperillieux/lifecycle)
   `v0.2.0` for handoff artifacts and transports.
 - [`github.com/justusperillieux/executor`](https://github.com/justusperillieux/executor)
-  `v0.2.0` for commands.
+  `v0.3.0` for commands.
 - [`github.com/justusperillieux/systemd`](https://github.com/justusperillieux/systemd)
   `v0.1.0` for units and the unit manager contract.
 - [`go.etcd.io/bbolt`](https://github.com/etcd-io/bbolt) for the durable
