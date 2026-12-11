@@ -16,7 +16,7 @@ func TestREADMEContract(t *testing.T) {
 
 	required := []string{
 		"Go 1.25 or newer",
-		"go get github.com/justusperillieux/resources@v0.1.0",
+		"go get github.com/justusperillieux/resources@v0.1.2",
 		"Discovery and selection",
 		"Fenced allocation",
 		"Host configuration and bootstrap",
