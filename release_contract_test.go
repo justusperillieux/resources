@@ -3,38 +3,54 @@ package resources_test
 import (
 	"os"
 	"os/exec"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 )
 
+// TestReleaseContractGoMod pins the public module path, the Go 1.25 floor
+// and the absence of toolchain and replace directives that would leak into
+// consumers' builds.
 func TestReleaseContractGoMod(t *testing.T) {
 	goMod := readReleaseFile(t, "go.mod")
 
-	if got := releaseGoDirective(goMod); got != "1.22" {
-		t.Fatalf("go directive = %q, want 1.22", got)
+	if !regexp.MustCompile(`(?m)^module github\.com/justusperillieux/resources$`).MatchString(goMod) {
+		t.Fatal("go.mod must declare module github.com/justusperillieux/resources")
 	}
-
+	if got := releaseGoDirective(goMod); got != "1.25" && got != "1.25.0" {
+		t.Fatalf("go directive = %q, want 1.25 or 1.25.0", got)
+	}
+	if regexp.MustCompile(`(?m)^toolchain\s`).MatchString(goMod) {
+		t.Fatal("go.mod must not contain a toolchain directive")
+	}
 	if regexp.MustCompile(`(?m)^replace\s|\nreplace\s*\(`).MatchString(goMod) {
 		t.Fatal("go.mod must not contain replace directives")
 	}
 }
 
-func TestReleaseContractPrivateModuleVersions(t *testing.T) {
+// TestReleaseContractPublicDependencies requires the sibling modules under
+// their public paths and none under the former private ones. Versions are
+// not pinned here so that Dependabot updates do not have to edit the test.
+func TestReleaseContractPublicDependencies(t *testing.T) {
 	goMod := readReleaseFile(t, "go.mod")
 	got := releaseRequires(goMod)
-	want := map[string]string{
-		"github.com/justusperillieux/concurrency":              "v0.2.0",
-		"github.com/justusperillieux/distributed-coordination": "v0.2.0",
-		"github.com/justusperillieux/executor":                 "v0.2.0",
-		"github.com/justusperillieux/lifecycle":                "v0.2.0",
-		"github.com/justusperillieux/selection":                "v0.2.0",
-		"github.com/justusperillieux/systemd":                  "v0.2.0",
-	}
 
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("private go-* direct requirements = %#v, want %#v", got, want)
+	for _, path := range []string{
+		"github.com/justusperillieux/concurrency",
+		"github.com/justusperillieux/distributed-coordination",
+		"github.com/justusperillieux/executor",
+		"github.com/justusperillieux/lifecycle",
+		"github.com/justusperillieux/selection",
+		"github.com/justusperillieux/systemd",
+	} {
+		if _, ok := got[path]; !ok {
+			t.Errorf("go.mod must directly require %s", path)
+		}
+	}
+	for path := range got {
+		if strings.HasPrefix(path, "github.com/justusschock/") {
+			t.Errorf("go.mod requires former private module %s", path)
+		}
 	}
 }
 
@@ -47,6 +63,9 @@ func TestReleaseContractNoCommittedWorkspace(t *testing.T) {
 	}
 }
 
+// TestReleaseContractGitHubActionsCI pins the CI gates: the supported Go
+// releases, the race detector, vet, module verification and tidiness, the
+// lint job, SHA-pinned actions and no private-module credentials.
 func TestReleaseContractGitHubActionsCI(t *testing.T) {
 	ci := readReleaseFile(t, ".github/workflows/ci.yml")
 
@@ -54,76 +73,36 @@ func TestReleaseContractGitHubActionsCI(t *testing.T) {
 		"pull_request:",
 		"push:",
 		"branches: [main]",
-		"tags: ['v*']",
 		"permissions:",
 		"contents: read",
-		"secrets.GO_MODULES_TOKEN",
-		"umask 077",
-		"chmod 600 ~/.netrc",
-		"GOWORK=off go mod download",
-		"GOWORK=off go mod verify",
-		"GOWORK=off go list -m all",
-		"GOWORK=off go mod tidy",
-		"rm -f ~/.netrc",
-		"unset GO_MODULES_TOKEN",
-		"export GOPROXY=off",
-		"export GOSUMDB=off",
-		"GOWORK=off go test -race ./... -count=1",
-		"GOWORK=off go vet ./...",
+		"persist-credentials: false",
+		"'1.25.x'",
+		"'oldstable'",
+		"'stable'",
+		"git ls-files --error-unmatch go.work",
+		"go mod verify",
+		"go vet ./...",
+		"go test -race -count=1 ./...",
+		"go mod tidy",
+		"git diff --exit-code -- go.mod go.sum",
+		"golangci/golangci-lint-action@",
 	} {
 		if !strings.Contains(ci, want) {
-			t.Fatalf("ci workflow missing %q", want)
+			t.Errorf("ci workflow missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"pull_request_target", "secrets.", "GOPRIVATE", "GONOSUMDB", ".netrc"} {
+		if strings.Contains(ci, forbidden) {
+			t.Errorf("ci workflow must not contain %q; every dependency is public", forbidden)
 		}
 	}
 
-	gotVersions := releaseMatrixVersions(ci)
-	wantVersions := []string{"1.22.x", "1.23.x", "1.24.x", "1.25.x", "1.26.x"}
-	if !reflect.DeepEqual(gotVersions, wantVersions) {
-		t.Fatalf("go matrix = %#v, want %#v", gotVersions, wantVersions)
-	}
-
-	trapIndex := strings.Index(ci, "trap ")
-	umaskIndex := strings.Index(ci, "umask 077")
-	netrcIndex := strings.Index(ci, "cat > ~/.netrc")
-	if trapIndex < 0 || netrcIndex < 0 || trapIndex > netrcIndex {
-		t.Fatal("ci must install an EXIT trap before writing ~/.netrc")
-	}
-	if umaskIndex < 0 || netrcIndex < 0 || umaskIndex > netrcIndex {
-		t.Fatal("ci must set umask 077 before writing ~/.netrc")
-	}
-	if strings.Contains(ci, "echo $GO_MODULES_TOKEN") || strings.Contains(ci, "github.com/${{ secrets.GO_MODULES_TOKEN }}") {
-		t.Fatal("ci must not print tokens or embed token-bearing URLs")
-	}
-
-	credentialRemovalIndex := strings.Index(ci, "rm -f ~/.netrc\n          unset GO_MODULES_TOKEN")
-	if credentialRemovalIndex < 0 {
-		t.Fatal("ci must remove the netrc and unset GO_MODULES_TOKEN together")
-	}
-	for _, moduleCommand := range []string{
-		"GOWORK=off go mod download",
-		"GOWORK=off go mod verify",
-		"GOWORK=off go list -m all",
-		"GOWORK=off go mod tidy",
-	} {
-		if index := strings.Index(ci, moduleCommand); index < 0 || index > credentialRemovalIndex {
-			t.Fatalf("ci must complete %q before removing credentials", moduleCommand)
+	pinned := regexp.MustCompile(`^uses: [\w.-]+/[\w./-]+@[0-9a-f]{40} # v\S+$`)
+	for _, line := range strings.Split(ci, "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
+		if strings.HasPrefix(line, "uses:") && !pinned.MatchString(line) {
+			t.Errorf("ci action is not pinned to a full commit SHA: %q", line)
 		}
-	}
-	for _, repoCommand := range []string{
-		"GOWORK=off go test ./... -count=1",
-		"GOWORK=off go test -race ./... -count=1",
-		"GOWORK=off go vet ./...",
-	} {
-		if index := strings.Index(ci, repoCommand); index < credentialRemovalIndex {
-			t.Fatalf("ci must remove credentials before %q", repoCommand)
-		}
-	}
-	networkOffIndex := strings.Index(ci, "export GOPROXY=off\n          export GOSUMDB=off")
-	if networkOffIndex < credentialRemovalIndex {
-		t.Fatal("ci must disable module network access after removing credentials")
-	}
-	if testIndex := strings.Index(ci, "GOWORK=off go test ./... -count=1"); networkOffIndex > testIndex {
-		t.Fatal("ci must disable module network access before tests")
 	}
 }
 
@@ -147,11 +126,13 @@ func releaseGoDirective(goMod string) string {
 	return ""
 }
 
+// releaseRequires returns the direct requirements of goMod by module path.
 func releaseRequires(goMod string) map[string]string {
 	requires := make(map[string]string)
 	inRequireBlock := false
 
 	for _, line := range strings.Split(goMod, "\n") {
+		indirect := strings.Contains(line, "// indirect")
 		line = strings.TrimSpace(strings.Split(line, "//")[0])
 		switch {
 		case line == "require (":
@@ -167,28 +148,11 @@ func releaseRequires(goMod string) map[string]string {
 		}
 
 		fields := strings.Fields(line)
-		if len(fields) < 2 || !strings.HasPrefix(fields[0], "github.com/justusschock/go-") {
-			continue
-		}
-		if len(fields) > 2 && fields[2] == "//" && len(fields) > 3 && fields[3] == "indirect" {
+		if len(fields) < 2 || indirect {
 			continue
 		}
 		requires[fields[0]] = fields[1]
 	}
 
 	return requires
-}
-
-func releaseMatrixVersions(ci string) []string {
-	re := regexp.MustCompile(`go-version:\s*\[([^\]]+)\]`)
-	match := re.FindStringSubmatch(ci)
-	if len(match) != 2 {
-		return nil
-	}
-
-	versions := strings.Split(match[1], ",")
-	for i := range versions {
-		versions[i] = strings.Trim(strings.TrimSpace(versions[i]), `"'`)
-	}
-	return versions
 }
