@@ -2,6 +2,7 @@ package resources_test
 
 import (
 	lifecyclehandoff "github.com/justusperillieux/lifecycle/handoff"
+
 	resources "github.com/justusperillieux/resources"
 	"github.com/justusperillieux/resources/backend/memory"
 	resourcehandoff "github.com/justusperillieux/resources/handoff"

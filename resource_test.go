@@ -5,8 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	resources "github.com/justusperillieux/resources"
 	"github.com/justusperillieux/selection"
+
+	resources "github.com/justusperillieux/resources"
 )
 
 func TestDescriptorValidation(t *testing.T) {

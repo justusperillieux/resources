@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/justusperillieux/executor"
+
 	"github.com/justusperillieux/resources/bootstrap"
 )
 

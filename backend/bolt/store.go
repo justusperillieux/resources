@@ -10,9 +10,10 @@ import (
 	"time"
 
 	coordination "github.com/justusperillieux/distributed-coordination"
+	bbolt "go.etcd.io/bbolt"
+
 	resources "github.com/justusperillieux/resources"
 	resourcehandoff "github.com/justusperillieux/resources/handoff"
-	bbolt "go.etcd.io/bbolt"
 )
 
 const (

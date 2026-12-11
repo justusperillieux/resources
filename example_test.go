@@ -10,12 +10,13 @@ import (
 
 	coordinationmemory "github.com/justusperillieux/distributed-coordination/memory"
 	"github.com/justusperillieux/executor"
+	"github.com/justusperillieux/selection"
+	"github.com/justusperillieux/systemd"
+
 	resources "github.com/justusperillieux/resources"
 	"github.com/justusperillieux/resources/backend/memory"
 	"github.com/justusperillieux/resources/bootstrap"
 	"github.com/justusperillieux/resources/host"
-	"github.com/justusperillieux/selection"
-	"github.com/justusperillieux/systemd"
 )
 
 func ExampleSelect() {

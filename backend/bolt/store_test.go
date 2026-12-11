@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	bbolt "go.etcd.io/bbolt"
+
 	resources "github.com/justusperillieux/resources"
 	resourcebolt "github.com/justusperillieux/resources/backend/bolt"
 	"github.com/justusperillieux/resources/internal/storetest"
-	bbolt "go.etcd.io/bbolt"
 )
 
 func TestClaimStoreContract(t *testing.T) {

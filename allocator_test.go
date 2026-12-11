@@ -10,6 +10,7 @@ import (
 	"time"
 
 	coordination "github.com/justusperillieux/distributed-coordination"
+
 	resources "github.com/justusperillieux/resources"
 	"github.com/justusperillieux/resources/backend/memory"
 )

@@ -6,8 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	resources "github.com/justusperillieux/resources"
 	"github.com/justusperillieux/selection"
+
+	resources "github.com/justusperillieux/resources"
 )
 
 func TestSelectCombinesFactsAndCapacity(t *testing.T) {

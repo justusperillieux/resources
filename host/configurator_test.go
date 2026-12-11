@@ -11,8 +11,9 @@ import (
 	"testing"
 
 	"github.com/justusperillieux/executor"
-	"github.com/justusperillieux/resources/host"
 	"github.com/justusperillieux/systemd"
+
+	"github.com/justusperillieux/resources/host"
 )
 
 func TestConfiguratorRendersBeforeReloadAndStart(t *testing.T) {

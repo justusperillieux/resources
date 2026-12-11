@@ -9,6 +9,7 @@ import (
 	coordination "github.com/justusperillieux/distributed-coordination"
 	lifecycle "github.com/justusperillieux/lifecycle"
 	lifecyclehandoff "github.com/justusperillieux/lifecycle/handoff"
+
 	resources "github.com/justusperillieux/resources"
 	"github.com/justusperillieux/resources/backend/bolt"
 	resourcehandoff "github.com/justusperillieux/resources/handoff"
