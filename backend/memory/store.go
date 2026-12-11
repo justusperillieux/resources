@@ -12,6 +12,9 @@ import (
 	resources "github.com/justusperillieux/resources"
 )
 
+// ClaimStore is an in-memory resources.ClaimStore for tests and single
+// processes. Its contents are lost when the process exits. It is safe for
+// concurrent use.
 type ClaimStore struct {
 	mu       sync.RWMutex
 	claims   map[resources.ClaimID]resources.Claim
@@ -19,6 +22,7 @@ type ClaimStore struct {
 	maxFence map[resources.ResourceID]coordination.FencingToken
 }
 
+// NewClaimStore returns an empty ClaimStore.
 func NewClaimStore() *ClaimStore {
 	return &ClaimStore{
 		claims:   make(map[resources.ClaimID]resources.Claim),
@@ -27,6 +31,8 @@ func NewClaimStore() *ClaimStore {
 	}
 }
 
+// Create implements resources.ClaimStore. The claim must be active, with
+// revision 0 and a non-empty set of unique, known rights.
 func (store *ClaimStore) Create(ctx context.Context, claim resources.Claim) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -55,6 +61,7 @@ func (store *ClaimStore) Create(ctx context.Context, claim resources.Claim) (res
 	return cloneClaim(stored), nil
 }
 
+// Get implements resources.ClaimStore.
 func (store *ClaimStore) Get(ctx context.Context, id resources.ClaimID) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -72,6 +79,7 @@ func (store *ClaimStore) Get(ctx context.Context, id resources.ClaimID) (resourc
 	return cloneClaim(claim), nil
 }
 
+// ActiveForResource implements resources.ClaimStore.
 func (store *ClaimStore) ActiveForResource(ctx context.Context, resourceID resources.ResourceID) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -93,6 +101,7 @@ func (store *ClaimStore) ActiveForResource(ctx context.Context, resourceID resou
 	return cloneClaim(claim), nil
 }
 
+// Transfer implements resources.ClaimStore.
 func (store *ClaimStore) Transfer(ctx context.Context, request resources.TransferRequest) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -130,6 +139,7 @@ func (store *ClaimStore) Transfer(ctx context.Context, request resources.Transfe
 	return cloneClaim(claim), nil
 }
 
+// Release implements resources.ClaimStore.
 func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err

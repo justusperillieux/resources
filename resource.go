@@ -8,18 +8,33 @@ import (
 	"github.com/justusperillieux/selection"
 )
 
+// ResourceID identifies a resource uniquely across all drivers of an
+// inventory.
 type ResourceID string
 
+// Quantity is an amount of one capacity dimension, such as bytes of memory
+// or a number of slots. Descriptors never carry negative quantities.
 type Quantity int64
 
+// State is the availability of a resource as reported by its driver. The
+// values are stable strings that callers may persist.
 type State string
 
 const (
-	StateAvailable   State = "available"
-	StateClaimed     State = "claimed"
+	// StateAvailable marks a resource that Select may choose.
+	StateAvailable State = "available"
+	// StateClaimed marks a resource that its driver reports as in use.
+	StateClaimed State = "claimed"
+	// StateUnavailable marks a resource that cannot be used, for example
+	// because it is offline.
 	StateUnavailable State = "unavailable"
 )
 
+// Descriptor is the neutral description of one resource returned by a
+// Driver. Facts are matched and scored by Select; Capacity maps a capacity
+// name to the quantity the resource offers. Generation is an opaque,
+// driver-defined version of the description. An empty State is valid but is
+// never selected.
 type Descriptor struct {
 	ID         ResourceID
 	Kind       string
@@ -30,6 +45,11 @@ type Descriptor struct {
 	State      State
 }
 
+// Validate reports whether the descriptor is well formed: ID, Kind and
+// Provider are set, the facts are valid selection facts, the state is empty
+// or known, and every capacity has a non-empty name and a non-negative
+// quantity. The error wraps ErrInvalidDescriptor and, for invalid facts, the
+// selection error.
 func (descriptor Descriptor) Validate() error {
 	if descriptor.ID == "" {
 		return fmt.Errorf("%w: ID is empty", ErrInvalidDescriptor)

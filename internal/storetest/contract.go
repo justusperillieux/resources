@@ -12,8 +12,11 @@ import (
 	resources "github.com/justusperillieux/resources"
 )
 
+// Factory returns a new, empty ClaimStore for one subtest.
 type Factory func(*testing.T) resources.ClaimStore
 
+// Run checks the resources.ClaimStore contract against stores made by
+// factory.
 func Run(t *testing.T, factory Factory) {
 	t.Helper()
 

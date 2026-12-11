@@ -29,6 +29,10 @@ var (
 	consumedGrantsBucket   = []byte("consumed_grants")
 )
 
+// ClaimStore is a durable resources.ClaimStore and handoff.GrantStore in a
+// bbolt database file. Claims and grants are stored as versioned JSON
+// records; every operation runs in one bbolt transaction. It is safe for
+// concurrent use.
 type ClaimStore struct {
 	db *bbolt.DB
 }
@@ -43,6 +47,10 @@ type storedGrant struct {
 	Grant   resourcehandoff.Grant `json:"grant"`
 }
 
+// Open opens or creates the database at path, restricts its permissions to
+// the owner (0600) and creates the buckets it needs. timeout bounds the wait
+// for the file lock that bbolt holds while a database is open; zero waits
+// indefinitely. The caller must Close the store.
 func Open(path string, timeout time.Duration) (*ClaimStore, error) {
 	if path == "" {
 		return nil, fmt.Errorf("resources bolt: path is empty")
@@ -70,10 +78,13 @@ func Open(path string, timeout time.Duration) (*ClaimStore, error) {
 	return store, nil
 }
 
+// Close closes the database and releases its file lock.
 func (store *ClaimStore) Close() error {
 	return store.db.Close()
 }
 
+// Create implements resources.ClaimStore. The claim must be active, with
+// revision 0 and a non-empty set of unique, known rights.
 func (store *ClaimStore) Create(ctx context.Context, claim resources.Claim) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -119,6 +130,8 @@ func (store *ClaimStore) Create(ctx context.Context, claim resources.Claim) (res
 	return cloneClaim(claim), nil
 }
 
+// Get implements resources.ClaimStore. A record of an unknown version
+// returns an error wrapping resources.ErrUnsupportedStoreVersion.
 func (store *ClaimStore) Get(ctx context.Context, id resources.ClaimID) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -143,6 +156,7 @@ func (store *ClaimStore) Get(ctx context.Context, id resources.ClaimID) (resourc
 	return claim, nil
 }
 
+// ActiveForResource implements resources.ClaimStore.
 func (store *ClaimStore) ActiveForResource(ctx context.Context, resourceID resources.ResourceID) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -171,6 +185,7 @@ func (store *ClaimStore) ActiveForResource(ctx context.Context, resourceID resou
 	return claim, nil
 }
 
+// Transfer implements resources.ClaimStore.
 func (store *ClaimStore) Transfer(ctx context.Context, request resources.TransferRequest) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err
@@ -222,6 +237,7 @@ func (store *ClaimStore) Transfer(ctx context.Context, request resources.Transfe
 	return cloneClaim(claim), nil
 }
 
+// Release implements resources.ClaimStore.
 func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fence coordination.FencingToken, at time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -273,6 +289,9 @@ func (store *ClaimStore) Release(ctx context.Context, id resources.ClaimID, fenc
 	return nil
 }
 
+// Issue implements handoff.GrantStore. It returns an error wrapping
+// resources.ErrClaimConflict for a grant ID that was already issued and
+// handoff.ErrGrantConsumed for one that was already consumed.
 func (store *ClaimStore) Issue(ctx context.Context, grant resourcehandoff.Grant) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -323,6 +342,9 @@ func (store *ClaimStore) Issue(ctx context.Context, grant resourcehandoff.Grant)
 	})
 }
 
+// Consume implements handoff.GrantStore. It returns an error wrapping
+// resources.ErrClaimNotFound for a grant that was never issued and
+// resources.ErrClaimConflict for a binding that does not match.
 func (store *ClaimStore) Consume(ctx context.Context, id string, binding string, fence coordination.FencingToken, at time.Time) (resources.Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return resources.Claim{}, err

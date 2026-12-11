@@ -19,16 +19,25 @@ import (
 )
 
 const (
+	// MediaType is the media type of grant artifacts.
 	MediaType    = "application/vnd.justusschock.resource-grant+json"
 	mediaVersion = uint64(1)
 )
 
+// Sentinel errors of this package; test for them with errors.Is.
 var (
-	ErrInvalidGrant  = errors.New("resources handoff: invalid grant")
+	// ErrInvalidGrant reports a malformed grant, artifact or collaborator.
+	ErrInvalidGrant = errors.New("resources handoff: invalid grant")
+	// ErrGrantConsumed reports a grant that has already been adopted.
 	ErrGrantConsumed = errors.New("resources handoff: grant consumed")
-	ErrGrantExpired  = errors.New("resources handoff: grant expired")
+	// ErrGrantExpired reports a grant whose expiry has passed.
+	ErrGrantExpired = errors.New("resources handoff: grant expired")
 )
 
+// Grant is a single-use offer to move claim ClaimID from owner From to owner
+// To with Rights. Fence and ExpiresAt are the claim's fence and lease expiry
+// when the grant was issued. ID is the hexadecimal Nonce, a random 16-byte
+// value that binds the grant to its recipient.
 type Grant struct {
 	ID        string
 	ClaimID   resources.ClaimID
@@ -40,23 +49,45 @@ type Grant struct {
 	Nonce     [16]byte
 }
 
+// TransferSource asks an Exporter to hand claim ClaimID to owner To with
+// Rights.
 type TransferSource struct {
 	ClaimID resources.ClaimID
 	To      string
 	Rights  []resources.Right
 }
 
+// GrantStore records issued grants and consumes them exactly once.
+//
+// Issue stores a grant after checking, atomically, that its claim is active
+// with the grant's owner, fence and lease expiry and holds RightTransfer and
+// every granted right.
+//
+// Consume, given the grant ID, its binding, fence and the current time,
+// checks the binding and fence, that neither the grant nor the claim has
+// expired, and again that the claim is active with the grant's owner, fence
+// and rights. It then moves the claim to the grant's recipient with the
+// granted rights and marks the grant consumed, all atomically. It returns an
+// error wrapping ErrGrantConsumed for a grant that was already consumed and
+// ErrGrantExpired for an expired one.
+//
+// Implementations are safe for concurrent use.
 type GrantStore interface {
 	Issue(context.Context, Grant) error
 	Consume(context.Context, string, string, coordination.FencingToken, time.Time) (resources.Claim, error)
 }
 
+// Exporter issues grants for claims; it implements the lifecycle handoff
+// Exporter for TransferSource. Claims and Grants are required; a nil Clock
+// means the system clock.
 type Exporter struct {
 	Claims resources.ClaimStore
 	Grants GrantStore
 	Clock  resources.Clock
 }
 
+// Adopter consumes grants; it implements the lifecycle handoff Adopter for
+// resources.Claim. Grants is required; a nil Clock means the system clock.
 type Adopter struct {
 	Grants GrantStore
 	Clock  resources.Clock
@@ -73,6 +104,12 @@ type encodedGrant struct {
 	Nonce     string            `json:"nonce"`
 }
 
+// Export issues a grant for source and returns it as an artifact. The
+// claim must be active and unexpired, owned by someone other than
+// source.To, hold RightTransfer and every requested right. Export returns
+// an error wrapping ErrInvalidGrant for a nil collaborator or an incomplete
+// source, resources.ErrClaimNotActive for an inactive or expired claim,
+// resources.ErrClaimConflict for missing rights, or the store's error.
 func (exporter Exporter) Export(ctx context.Context, source TransferSource) (lifecyclehandoff.Artifact, error) {
 	if isNilCollaborator(exporter.Claims) {
 		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: nil claim store", ErrInvalidGrant)
@@ -122,6 +159,9 @@ func (exporter Exporter) Export(ctx context.Context, source TransferSource) (lif
 	return Encode(grant)
 }
 
+// Adopt decodes the grant in artifact, rejects it with ErrGrantExpired if
+// it has expired and otherwise consumes it, returning the claim as it now
+// belongs to the recipient. A grant can be adopted only once.
 func (adopter Adopter) Adopt(ctx context.Context, artifact lifecyclehandoff.Artifact) (resources.Claim, error) {
 	if isNilCollaborator(adopter.Grants) {
 		return resources.Claim{}, fmt.Errorf("%w: nil grant store", ErrInvalidGrant)
@@ -137,6 +177,9 @@ func (adopter Adopter) Adopt(ctx context.Context, artifact lifecyclehandoff.Arti
 	return adopter.Grants.Consume(ctx, grant.ID, consumeBinding(grant), grant.Fence, at)
 }
 
+// Encode validates grant and encodes it as an artifact with MediaType,
+// version 1 and the grant ID as metadata "grant_id". It returns an error
+// wrapping ErrInvalidGrant for an invalid grant.
 func Encode(grant Grant) (lifecyclehandoff.Artifact, error) {
 	if err := validateGrant(grant); err != nil {
 		return lifecyclehandoff.Artifact{}, err
@@ -157,6 +200,11 @@ func Encode(grant Grant) (lifecyclehandoff.Artifact, error) {
 	return lifecyclehandoff.NewArtifact(MediaType, mediaVersion, data, map[string]string{"grant_id": grant.ID})
 }
 
+// Decode validates artifact and decodes the grant it carries. It returns
+// the lifecycle error for an incomplete or tampered artifact, an error
+// wrapping lifecycle.ErrInvalidArtifact for another media type or version,
+// and ErrInvalidGrant for a malformed
+// or invalid grant or a grant ID that does not match the metadata.
 func Decode(artifact lifecyclehandoff.Artifact) (Grant, error) {
 	if err := artifact.Validate(); err != nil {
 		return Grant{}, err
@@ -198,10 +246,14 @@ func Decode(artifact lifecyclehandoff.Artifact) (Grant, error) {
 	return grant, nil
 }
 
+// NonceID returns the grant ID for nonce: its lowercase hexadecimal form.
 func NonceID(nonce [16]byte) string {
 	return hex.EncodeToString(nonce[:])
 }
 
+// ConsumeBindingForStore returns the binding that a GrantStore compares in
+// Consume: it ties the grant to its recipient and nonce. It returns an
+// error wrapping ErrInvalidGrant for an invalid grant.
 func ConsumeBindingForStore(grant Grant) (string, error) {
 	if err := validateGrant(grant); err != nil {
 		return "", err

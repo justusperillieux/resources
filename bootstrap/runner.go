@@ -9,15 +9,24 @@ import (
 	"github.com/justusperillieux/executor"
 )
 
+// Step is one named bootstrap command. Names are unique within a run.
 type Step struct {
 	Name    string
 	Command executor.Command
 }
 
+// Runner runs bootstrap steps in order through Executor. A Runner holds no
+// state of its own; it is safe for concurrent use if its Executor is.
 type Runner struct {
 	Executor executor.Executor
 }
 
+// Run validates every step (non-empty, unique names and valid commands)
+// before running any of them, then runs them in order and stops at the
+// first error. It returns the results of the steps that completed, in
+// order, and the error of the failed step. It fails before running anything
+// if ctx is cancelled or Executor is nil, including a typed nil, and checks
+// ctx again before every step.
 func (r Runner) Run(ctx context.Context, steps []Step) ([]executor.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

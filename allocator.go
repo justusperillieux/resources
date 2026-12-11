@@ -16,6 +16,9 @@ const (
 	leaseWatcherRetryDelay = 10 * time.Millisecond
 )
 
+// AllocationRequest asks an Allocator for a claim with the caller-chosen
+// ClaimID, held by Owner with Rights, on a resource matching Resource. TTL
+// is the lifetime of the coordination lease behind the claim.
 type AllocationRequest struct {
 	ClaimID  ClaimID
 	Owner    string
@@ -24,6 +27,10 @@ type AllocationRequest struct {
 	TTL      time.Duration
 }
 
+// Allocator selects resources from an inventory and claims them under a
+// coordination lease and a durable claim. While a claim's lease is held,
+// the Allocator keeps it; when the lease ends, it releases the claim in the
+// store. An Allocator is safe for concurrent use.
 type Allocator struct {
 	inventory Inventory
 	store     ClaimStore
@@ -39,6 +46,10 @@ type trackedLease struct {
 	lease coordination.Lease
 }
 
+// NewAllocator returns an Allocator over inventory, store and the
+// coordination backend. It returns an error wrapping ErrInvalidAllocator if
+// any of them is nil, including a typed nil. A nil clock means the system
+// clock.
 func NewAllocator(inventory Inventory, store ClaimStore, backend coordination.Backend, clock Clock) (*Allocator, error) {
 	if nilLike(inventory) || nilLike(store) || nilLike(backend) {
 		return nil, fmt.Errorf("%w: inventory, claim store, and coordination backend are required", ErrInvalidAllocator)
@@ -68,6 +79,17 @@ func nilLike(value any) bool {
 	}
 }
 
+// Allocate selects a resource with Select, waits for its coordination lease
+// under the key "resources/<resource ID>" and persists an active claim with
+// the lease's fencing token and expiry. If the resource is still occupied
+// by a claim whose lease has expired, that claim is released first. If the
+// claim cannot be persisted, the lease is released again and the error is
+// returned, joined with any release error.
+//
+// Allocate returns an error wrapping ErrInvalidClaim for a request without
+// claim ID, owner, positive TTL or a non-empty set of unique, known rights;
+// otherwise it returns the error of Select, the backend or the store.
+// Cancelling ctx stops the wait for the lease.
 func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequest) (Claim, error) {
 	if err := ctx.Err(); err != nil {
 		return Claim{}, err
@@ -117,6 +139,14 @@ func (allocator *Allocator) Allocate(ctx context.Context, request AllocationRequ
 	return claim, nil
 }
 
+// Release releases the claim in the store first and then its coordination
+// lease, which is released even if ctx is cancelled, within a bounded
+// timeout. It returns an error wrapping ErrInvalidClaim for an empty ID and
+// the store's error for an unknown claim. It returns ErrClaimNotActive if
+// the claim is not active and this Allocator holds no lease for it, or if
+// the claim's lease had already expired; such a claim is still released and
+// its lease cleaned up. A failed lease release is reported and may be
+// retried by calling Release again.
 func (allocator *Allocator) Release(ctx context.Context, id ClaimID) error {
 	if err := ctx.Err(); err != nil {
 		return err

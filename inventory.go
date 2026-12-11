@@ -10,21 +10,35 @@ import (
 	"github.com/justusperillieux/concurrency"
 )
 
+// Driver discovers the resources of one provider. Name identifies the driver
+// in errors. Discover returns the provider's current descriptors and must
+// honour cancellation of ctx; a Collector may call it concurrently with
+// other drivers.
 type Driver interface {
 	Name() string
 	Discover(context.Context) ([]Descriptor, error)
 }
 
+// Inventory lists the known resources. List returns every descriptor; Get
+// returns the descriptor with the given ID or an error wrapping
+// ErrResourceNotFound.
 type Inventory interface {
 	List(context.Context) ([]Descriptor, error)
 	Get(context.Context, ResourceID) (Descriptor, error)
 }
 
+// Collector is an Inventory over a fixed set of drivers. Every List and Get
+// queries the drivers again; a Collector keeps no cache. It is safe for
+// concurrent use if its drivers are.
 type Collector struct {
 	drivers []Driver
 	limit   int
 }
 
+// NewCollector returns a Collector that queries at most limit drivers at a
+// time. It copies the drivers slice. It returns an error wrapping
+// ErrInvalidCollector if limit is not positive or a driver is nil,
+// including a typed nil.
 func NewCollector(drivers []Driver, limit int) (*Collector, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("%w: limit must be positive", ErrInvalidCollector)
@@ -50,6 +64,11 @@ func isNil(value any) bool {
 	}
 }
 
+// List discovers from every driver, validates each descriptor and returns
+// deep copies sorted by ID. It fails if a driver fails (the error names the
+// driver and wraps its cause), if a descriptor is invalid (ErrInvalidDescriptor)
+// or if two descriptors share an ID (ErrDuplicateResource). Cancelling ctx
+// cancels the discovery.
 func (collector *Collector) List(ctx context.Context) ([]Descriptor, error) {
 	discovered, err := concurrency.ParallelMap(ctx, collector.drivers, collector.limit, func(ctx context.Context, driver Driver) ([]Descriptor, error) {
 		descriptors, err := driver.Discover(ctx)
@@ -82,6 +101,8 @@ func (collector *Collector) List(ctx context.Context) ([]Descriptor, error) {
 	return resources, nil
 }
 
+// Get lists every resource and returns the one with the given ID, or an
+// error wrapping ErrResourceNotFound. It fails as List does.
 func (collector *Collector) Get(ctx context.Context, id ResourceID) (Descriptor, error) {
 	descriptors, err := collector.List(ctx)
 	if err != nil {

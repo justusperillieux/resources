@@ -16,28 +16,41 @@ import (
 
 const unitFileMode fs.FileMode = 0o644
 
+// ManagedUnit is a systemd unit that a Plan writes to Path and starts.
+// Enable additionally enables it; units are never disabled.
 type ManagedUnit struct {
 	Unit   systemd.Unit
 	Path   string
 	Enable bool
 }
 
+// Plan describes a host configuration: commands to run before the units are
+// written, the units, and commands to run after they have started.
 type Plan struct {
 	Preflight  []executor.Command
 	Units      []ManagedUnit
 	Postflight []executor.Command
 }
 
+// FileWriter writes a file atomically: readers see either the old or the
+// complete new content with the given mode. It must honour cancellation of
+// the context.
 type FileWriter interface {
 	WriteAtomic(context.Context, string, []byte, fs.FileMode) error
 }
 
+// Configurator applies Plans through an executor, a systemd manager and a
+// file writer. It holds no state of its own; it is safe for concurrent use
+// if its collaborators are, though concurrent plans for the same units
+// interleave.
 type Configurator struct {
 	executor executor.Executor
 	manager  systemd.Manager
 	writer   FileWriter
 }
 
+// NewConfigurator returns a Configurator. It returns an error if any
+// collaborator is nil, including a typed nil.
 func NewConfigurator(executor executor.Executor, manager systemd.Manager, writer FileWriter) (*Configurator, error) {
 	if isNil(executor) {
 		return nil, errors.New("host: nil executor")
@@ -64,6 +77,14 @@ func isNil(value any) bool {
 	}
 }
 
+// Apply validates every command and renders every unit before it changes
+// anything. It then runs the preflight commands, writes the unit files with
+// mode 0644, reloads the manager if there are units, enables the units that
+// ask for it, starts each unit in order with JobModeReplace and waits for
+// its job, and finally runs the postflight commands. It stops at the first
+// error, including a start job that does not finish with JobOutcomeDone,
+// and checks ctx before every step; changes already made are not rolled
+// back.
 func (c *Configurator) Apply(ctx context.Context, plan Plan) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -163,8 +184,14 @@ func renderPlan(plan Plan) ([]renderedUnit, error) {
 	return rendered, nil
 }
 
+// OSFileWriter is a FileWriter for the local file system. It is safe for
+// concurrent use.
 type OSFileWriter struct{}
 
+// WriteAtomic writes data to a temporary file in the directory of path,
+// sets mode, syncs and renames it over path, and syncs the directory. The
+// temporary file is removed on failure. Cancellation of ctx is checked
+// before and after writing and last immediately before the rename.
 func (OSFileWriter) WriteAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
 	if err := ctx.Err(); err != nil {
 		return err
