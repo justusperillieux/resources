@@ -15,6 +15,7 @@ import (
 	resourcehandoff "github.com/justusperillieux/resources/handoff"
 )
 
+// FR-RES-15
 func TestEncodeRejectsTamperedDigest(t *testing.T) {
 	artifact, err := resourcehandoff.Encode(testGrant(time.Now().Add(time.Minute)))
 	if err != nil {
@@ -27,6 +28,7 @@ func TestEncodeRejectsTamperedDigest(t *testing.T) {
 	}
 }
 
+// FR-RES-16
 func TestExporterRejectsRightsEscalation(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -43,6 +45,7 @@ func TestExporterRejectsRightsEscalation(t *testing.T) {
 	}
 }
 
+// FR-RES-16
 func TestExporterRequiresCurrentTransferRight(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -59,6 +62,7 @@ func TestExporterRequiresCurrentTransferRight(t *testing.T) {
 	}
 }
 
+// FR-RES-16
 func TestExporterBindsGrantToActiveClaim(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -90,6 +94,7 @@ func TestExporterBindsGrantToActiveClaim(t *testing.T) {
 	}
 }
 
+// FR-RES-16
 func TestExporterTreatsTypedNilOptionalClockAsDefault(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -106,6 +111,7 @@ func TestExporterTreatsTypedNilOptionalClockAsDefault(t *testing.T) {
 	}
 }
 
+// FR-RES-18, NFR-RES-05
 func TestAdoptConsumesGrantOnce(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -133,6 +139,7 @@ func TestAdoptConsumesGrantOnce(t *testing.T) {
 	}
 }
 
+// FR-RES-18
 func TestAdoptedFiniteRightsCannotBeHandedOffAgain(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -161,6 +168,7 @@ func TestAdoptedFiniteRightsCannotBeHandedOffAgain(t *testing.T) {
 	}
 }
 
+// FR-RES-17
 func TestGrantStoreIssueRequiresCurrentTransferRight(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -172,6 +180,7 @@ func TestGrantStoreIssueRequiresCurrentTransferRight(t *testing.T) {
 	}
 }
 
+// FR-RES-18, NFR-RES-05
 func TestAdoptRejectsWrongRecipientAndNonce(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -222,6 +231,7 @@ func TestAdoptRejectsWrongRecipientAndNonce(t *testing.T) {
 	})
 }
 
+// FR-RES-18
 func TestAdoptRejectsExpiredGrant(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)
@@ -242,6 +252,7 @@ func TestAdoptRejectsExpiredGrant(t *testing.T) {
 	}
 }
 
+// FR-RES-19
 func TestProtocolTransfersThroughLifecycleTransport(t *testing.T) {
 	ctx := context.Background()
 	store := openStore(t)

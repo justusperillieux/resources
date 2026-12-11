@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// NFR-RES-04
 func TestREADMEContract(t *testing.T) {
 	data, err := os.ReadFile("README.md")
 	if err != nil {

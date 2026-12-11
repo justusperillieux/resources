@@ -10,6 +10,7 @@ import (
 	resources "github.com/justusperillieux/resources"
 )
 
+// FR-RES-01
 func TestDescriptorValidation(t *testing.T) {
 	valid := resources.Descriptor{
 		ID:       "gpu-1",
@@ -28,6 +29,7 @@ func TestDescriptorValidation(t *testing.T) {
 	}
 }
 
+// FR-RES-01
 func TestDescriptorValidationRejectsInvalidFields(t *testing.T) {
 	valid := resources.Descriptor{ID: "gpu-1", Kind: "accelerator", Provider: "local"}
 
@@ -45,6 +47,7 @@ func TestDescriptorValidationRejectsInvalidFields(t *testing.T) {
 	}
 }
 
+// FR-RES-03
 func TestCollectorSortsByID(t *testing.T) {
 	c, err := resources.NewCollector([]resources.Driver{
 		fakeDriver{descriptors: []resources.Descriptor{{ID: "b", Kind: "accelerator", Provider: "local"}}},
@@ -63,6 +66,7 @@ func TestCollectorSortsByID(t *testing.T) {
 	}
 }
 
+// FR-RES-03
 func TestCollectorCopiesDescriptorsAndFindsByID(t *testing.T) {
 	descriptor := resources.Descriptor{
 		ID:       "gpu-1",
@@ -99,6 +103,7 @@ func TestCollectorCopiesDescriptorsAndFindsByID(t *testing.T) {
 	}
 }
 
+// FR-RES-02, FR-RES-03
 func TestCollectorRejectsInvalidInputAndDuplicateResources(t *testing.T) {
 	if _, err := resources.NewCollector(nil, 0); !errors.Is(err, resources.ErrInvalidCollector) {
 		t.Fatalf("NewCollector(limit=0) error = %v, want ErrInvalidCollector", err)

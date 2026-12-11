@@ -19,6 +19,7 @@ import (
 	"github.com/justusperillieux/resources/host"
 )
 
+// FR-RES-04
 func ExampleSelect() {
 	inventory := exampleInventory{
 		{
@@ -70,6 +71,7 @@ func ExampleSelect() {
 	// Output: resource-b 10
 }
 
+// FR-RES-10
 func ExampleAllocator_Allocate() {
 	inventory := exampleInventory{{
 		ID:       "resource-a",
@@ -107,6 +109,7 @@ func ExampleAllocator_Allocate() {
 	// Output: resource-a true active
 }
 
+// FR-RES-21, FR-RES-24
 func Example_hostAndBootstrapComposition() {
 	events := []string{}
 	commandRunner := &exampleExecutor{events: &events}

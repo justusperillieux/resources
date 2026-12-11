@@ -11,6 +11,7 @@ import (
 	resources "github.com/justusperillieux/resources"
 )
 
+// FR-RES-04
 func TestSelectCombinesFactsAndCapacity(t *testing.T) {
 	req := resources.Request{
 		Requirements: []selection.Requirement{{
@@ -34,6 +35,7 @@ func TestSelectCombinesFactsAndCapacity(t *testing.T) {
 	}
 }
 
+// FR-RES-04
 func TestSelectRejectsIneligibleCapacityAndState(t *testing.T) {
 	inv := fixedInventory{
 		{ID: "insufficient", Capacity: map[string]resources.Quantity{"memory_bytes": 15}, State: resources.StateAvailable},
@@ -48,6 +50,7 @@ func TestSelectRejectsIneligibleCapacityAndState(t *testing.T) {
 	}
 }
 
+// FR-RES-04
 func TestSelectProjectsRankingExplanation(t *testing.T) {
 	req := resources.Request{
 		Requirements: []selection.Requirement{{

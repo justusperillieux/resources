@@ -16,6 +16,7 @@ import (
 	"github.com/justusperillieux/resources/host"
 )
 
+// FR-RES-21
 func TestConfiguratorRendersBeforeReloadAndStart(t *testing.T) {
 	events := []string{}
 	plan := host.Plan{
@@ -40,6 +41,7 @@ func TestConfiguratorRendersBeforeReloadAndStart(t *testing.T) {
 	}
 }
 
+// FR-RES-21
 func TestConfiguratorRendersAllUnitsBeforeAnyMutation(t *testing.T) {
 	events := []string{}
 	plan := host.Plan{
@@ -63,6 +65,7 @@ func TestConfiguratorRendersAllUnitsBeforeAnyMutation(t *testing.T) {
 	}
 }
 
+// FR-RES-21
 func TestConfiguratorRunsPreflightAndPostflightAroundUnitMutation(t *testing.T) {
 	events := []string{}
 	plan := host.Plan{
@@ -85,6 +88,7 @@ func TestConfiguratorRunsPreflightAndPostflightAroundUnitMutation(t *testing.T) 
 	}
 }
 
+// FR-RES-21
 func TestConfiguratorEnableOnlyWhenRequestedAndNeverDisables(t *testing.T) {
 	events := []string{}
 	plan := host.Plan{
@@ -123,6 +127,7 @@ func TestConfiguratorEnableOnlyWhenRequestedAndNeverDisables(t *testing.T) {
 	}
 }
 
+// FR-RES-22
 func TestConfiguratorStopsAfterFailedStartJob(t *testing.T) {
 	events := []string{}
 	manager := recordingManager{events: &events, outcomes: map[systemd.UnitName]systemd.JobOutcome{
@@ -152,6 +157,7 @@ func TestConfiguratorStopsAfterFailedStartJob(t *testing.T) {
 	}
 }
 
+// FR-RES-21, FR-RES-22
 func TestConfiguratorFailsBeforeMutationWhenRenderingAnyUnitFails(t *testing.T) {
 	events := []string{}
 	plan := host.Plan{
@@ -173,6 +179,7 @@ func TestConfiguratorFailsBeforeMutationWhenRenderingAnyUnitFails(t *testing.T) 
 	}
 }
 
+// FR-RES-20, FR-RES-22
 func TestConfiguratorValidatesDependenciesAndPlan(t *testing.T) {
 	validExecutor := fakeExecutor{}
 	validManager := recordingManager{}
@@ -236,6 +243,7 @@ func TestConfiguratorValidatesDependenciesAndPlan(t *testing.T) {
 	}
 }
 
+// FR-RES-22
 func TestConfiguratorHonorsCanceledContextBeforeMutation(t *testing.T) {
 	events := []string{}
 	configurator, err := host.NewConfigurator(fakeExecutor{}, recordingManager{events: &events}, recordingWriter{events: &events})
@@ -256,6 +264,7 @@ func TestConfiguratorHonorsCanceledContextBeforeMutation(t *testing.T) {
 	}
 }
 
+// FR-RES-23
 func TestOSFileWriterWriteAtomicReplacesFileWithMode(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

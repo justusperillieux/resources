@@ -16,6 +16,7 @@ import (
 	"github.com/justusperillieux/resources/internal/storetest"
 )
 
+// FR-RES-05, FR-RES-06, FR-RES-07, FR-RES-08
 func TestClaimStoreContract(t *testing.T) {
 	storetest.Run(t, func(t *testing.T) resources.ClaimStore {
 		store, err := resourcebolt.Open(filepath.Join(t.TempDir(), "claims.db"), time.Second)
@@ -31,6 +32,7 @@ func TestClaimStoreContract(t *testing.T) {
 	})
 }
 
+// FR-RES-14
 func TestClaimStorePersistsAcrossReopen(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "claims.db")
@@ -119,6 +121,7 @@ func TestClaimStorePersistsAcrossReopen(t *testing.T) {
 	}
 }
 
+// FR-RES-14, NFR-RES-05
 func TestOpenRestrictsExistingDatabasePermissions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claims.db")
 	db, err := bbolt.Open(path, 0o644, &bbolt.Options{Timeout: time.Second})
@@ -148,6 +151,7 @@ func TestOpenRestrictsExistingDatabasePermissions(t *testing.T) {
 	}
 }
 
+// FR-RES-14
 func TestClaimStoreRejectsUnknownVersion(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "claims.db")

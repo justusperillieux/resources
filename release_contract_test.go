@@ -11,6 +11,8 @@ import (
 // TestReleaseContractGoMod pins the public module path, the Go 1.25 floor
 // and the absence of toolchain and replace directives that would leak into
 // consumers' builds.
+//
+// NFR-RES-03
 func TestReleaseContractGoMod(t *testing.T) {
 	goMod := readReleaseFile(t, "go.mod")
 
@@ -31,6 +33,8 @@ func TestReleaseContractGoMod(t *testing.T) {
 // TestReleaseContractPublicDependencies requires the sibling modules under
 // their public paths and none under the former private ones. Versions are
 // not pinned here so that Dependabot updates do not have to edit the test.
+//
+// NFR-RES-02
 func TestReleaseContractPublicDependencies(t *testing.T) {
 	goMod := readReleaseFile(t, "go.mod")
 	got := releaseRequires(goMod)
@@ -54,6 +58,7 @@ func TestReleaseContractPublicDependencies(t *testing.T) {
 	}
 }
 
+// NFR-RES-03
 func TestReleaseContractNoCommittedWorkspace(t *testing.T) {
 	for _, path := range []string{"go.work", "go.work.sum"} {
 		err := exec.Command("git", "ls-files", "--error-unmatch", path).Run()
@@ -66,6 +71,8 @@ func TestReleaseContractNoCommittedWorkspace(t *testing.T) {
 // TestReleaseContractGitHubActionsCI pins the CI gates: the supported Go
 // releases, the race detector, vet, module verification and tidiness, the
 // lint job, SHA-pinned actions and no private-module credentials.
+//
+// NFR-RES-03
 func TestReleaseContractGitHubActionsCI(t *testing.T) {
 	ci := readReleaseFile(t, ".github/workflows/ci.yml")
 

@@ -15,6 +15,7 @@ import (
 	"github.com/justusperillieux/resources/backend/memory"
 )
 
+// FR-RES-10, NFR-RES-01
 func TestAllocatorConcurrentAllocationCreatesOneActiveClaim(t *testing.T) {
 	store := memory.NewClaimStore()
 	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 9}
@@ -101,6 +102,7 @@ func TestAllocatorConcurrentAllocationCreatesOneActiveClaim(t *testing.T) {
 	}
 }
 
+// FR-RES-11
 func TestAllocatorDoesNotReclaimExpiredClaimForDuplicateClaimID(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewClaimStore()
@@ -152,6 +154,7 @@ func TestAllocatorDoesNotReclaimExpiredClaimForDuplicateClaimID(t *testing.T) {
 	}
 }
 
+// FR-RES-12
 func TestAllocatorReleasePersistsBeforeReleasingLease(t *testing.T) {
 	store := &releaseOrderingStore{ClaimStore: memory.NewClaimStore()}
 	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 20}
@@ -191,6 +194,7 @@ func TestAllocatorReleasePersistsBeforeReleasingLease(t *testing.T) {
 	}
 }
 
+// FR-RES-09, FR-RES-10
 func TestAllocatorValidatesDependenciesAndRequests(t *testing.T) {
 	validInventory := singleResourceInventory()
 	validStore := memory.NewClaimStore()
@@ -244,6 +248,7 @@ func TestAllocatorValidatesDependenciesAndRequests(t *testing.T) {
 	}
 }
 
+// FR-RES-09
 func TestAllocatorRejectsTypedNilDependencies(t *testing.T) {
 	validInventory := singleResourceInventory()
 	validStore := memory.NewClaimStore()
@@ -280,6 +285,7 @@ func TestAllocatorRejectsTypedNilDependencies(t *testing.T) {
 	}
 }
 
+// FR-RES-09
 func TestAllocatorDefaultsTypedNilClock(t *testing.T) {
 	store := &releaseOrderingStore{ClaimStore: memory.NewClaimStore()}
 	backend := &allocatorBackend{now: time.Now()}
@@ -305,6 +311,7 @@ func TestAllocatorDefaultsTypedNilClock(t *testing.T) {
 	}
 }
 
+// FR-RES-12, NFR-RES-01
 func TestAllocatorSerializesLeasePublicationWithRelease(t *testing.T) {
 	previousProcs := runtime.GOMAXPROCS(1)
 	t.Cleanup(func() { runtime.GOMAXPROCS(previousProcs) })
@@ -354,6 +361,7 @@ func TestAllocatorSerializesLeasePublicationWithRelease(t *testing.T) {
 	}
 }
 
+// FR-RES-12, NFR-RES-06
 func TestAllocatorRetriesLeaseCleanupAfterDurableRelease(t *testing.T) {
 	cleanupErr := errors.New("temporary coordination failure")
 	store := memory.NewClaimStore()
@@ -402,6 +410,7 @@ func TestAllocatorRetriesLeaseCleanupAfterDurableRelease(t *testing.T) {
 	}
 }
 
+// FR-RES-11, NFR-RES-06
 func TestAllocatorBoundsFailedPersistenceCleanup(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	store := &cancelingCreateStore{ClaimStore: memory.NewClaimStore(), cancel: cancel}
@@ -429,6 +438,7 @@ func TestAllocatorBoundsFailedPersistenceCleanup(t *testing.T) {
 	}
 }
 
+// FR-RES-13
 func TestAllocatorLeaseLossReclaimsExpiredClaim(t *testing.T) {
 	clock := newMutableClock(time.Unix(20, 0))
 	store := newReleaseNotifyingStore()
@@ -470,6 +480,7 @@ func TestAllocatorLeaseLossReclaimsExpiredClaim(t *testing.T) {
 	}
 }
 
+// FR-RES-11
 func TestAllocatorReclaimsExpiredClaimAfterRestart(t *testing.T) {
 	store := memory.NewClaimStore()
 	expired := resources.Claim{
@@ -518,6 +529,7 @@ func TestAllocatorReclaimsExpiredClaimAfterRestart(t *testing.T) {
 	}
 }
 
+// FR-RES-12
 func TestAllocatorReleaseCleansExpiredTrackedLease(t *testing.T) {
 	store := memory.NewClaimStore()
 	backend := &allocatorBackend{now: time.Unix(10, 0), nextToken: 70}
@@ -557,6 +569,7 @@ func TestAllocatorReleaseCleansExpiredTrackedLease(t *testing.T) {
 	}
 }
 
+// FR-RES-13
 func TestAllocatorLeaseWatcherRetriesTransientStoreFailure(t *testing.T) {
 	transientErr := errors.New("temporary store failure")
 	clock := newMutableClock(time.Unix(20, 0))

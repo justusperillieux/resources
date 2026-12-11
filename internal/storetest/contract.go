@@ -20,6 +20,7 @@ type Factory func(*testing.T) resources.ClaimStore
 func Run(t *testing.T, factory Factory) {
 	t.Helper()
 
+	// FR-RES-05, FR-RES-06
 	t.Run("creates and deep-copies claims", func(t *testing.T) {
 		store := factory(t)
 		claim := validClaim("claim-one", "resource-one", 1)
@@ -56,6 +57,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-05
 	t.Run("validates create input", func(t *testing.T) {
 		tests := map[string]resources.Claim{
 			"empty claim ID":    validClaim("", "resource", 1),
@@ -79,6 +81,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-05
 	t.Run("enforces identity resource and fence conflicts", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
@@ -106,6 +109,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-07
 	t.Run("transfers a finite rights subset", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
@@ -143,6 +147,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-07
 	t.Run("rejects transfer without current transfer right", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
@@ -164,6 +169,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-07
 	t.Run("rejects invalid conflicting stale and expired transfers", func(t *testing.T) {
 		base := resources.TransferRequest{
 			ClaimID: "claim",
@@ -210,6 +216,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-08
 	t.Run("releases only an active claim with its exact fence", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
@@ -238,6 +245,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-08
 	t.Run("rejects invalid and missing releases", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
@@ -259,6 +267,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-08
 	t.Run("reclaims an expired active claim while reporting not active", func(t *testing.T) {
 		ctx := context.Background()
 		store := factory(t)
@@ -297,6 +306,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	// FR-RES-06
 	t.Run("honors context cancellation", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()

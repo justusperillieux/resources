@@ -11,6 +11,7 @@ import (
 	"github.com/justusperillieux/resources/bootstrap"
 )
 
+// FR-RES-24
 func TestRunnerRunsStepsInOrder(t *testing.T) {
 	executor := &recordingExecutor{}
 	runner := bootstrap.Runner{Executor: executor}
@@ -32,6 +33,7 @@ func TestRunnerRunsStepsInOrder(t *testing.T) {
 	}
 }
 
+// FR-RES-24
 func TestRunnerStopsOnFirstExitErrorAndReturnsCompletedResults(t *testing.T) {
 	exitErr := &executor.ExitError{Result: executor.Result{ExitCode: 17}, Cause: errors.New("failed")}
 	executor := &recordingExecutor{failures: map[string]error{"install": exitErr}}
@@ -55,6 +57,7 @@ func TestRunnerStopsOnFirstExitErrorAndReturnsCompletedResults(t *testing.T) {
 	}
 }
 
+// FR-RES-24
 func TestRunnerReturnsCompletedResultsForFirstGenericError(t *testing.T) {
 	runErr := errors.New("network unavailable")
 	executor := &recordingExecutor{failures: map[string]error{"install": runErr}}
@@ -77,6 +80,7 @@ func TestRunnerReturnsCompletedResultsForFirstGenericError(t *testing.T) {
 	}
 }
 
+// FR-RES-24
 func TestRunnerValidatesStepsBeforeRunningAnyCommand(t *testing.T) {
 	tests := map[string][]bootstrap.Step{
 		"empty name": {
@@ -109,6 +113,7 @@ func TestRunnerValidatesStepsBeforeRunningAnyCommand(t *testing.T) {
 	}
 }
 
+// FR-RES-24
 func TestRunnerHonorsCanceledContextBeforeRunningAnyCommand(t *testing.T) {
 	executor := &recordingExecutor{}
 	runner := bootstrap.Runner{Executor: executor}
@@ -127,6 +132,7 @@ func TestRunnerHonorsCanceledContextBeforeRunningAnyCommand(t *testing.T) {
 	}
 }
 
+// FR-RES-24
 func TestRunnerRejectsTypedNilExecutor(t *testing.T) {
 	var collaborator *recordingExecutor
 	runner := bootstrap.Runner{Executor: collaborator}

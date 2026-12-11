@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// FR-RES-23
 func TestOSFileWriterChecksCancellationImmediatelyBeforeRename(t *testing.T) {
 	source, err := os.ReadFile("configurator.go")
 	if err != nil {
