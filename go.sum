@@ -4,8 +4,8 @@ github.com/justusperillieux/concurrency v0.2.0 h1:0fZSEVwnP7XID4oNnDcHiqoqKdezDo
 github.com/justusperillieux/concurrency v0.2.0/go.mod h1:9UGi/nRDjJzMplzyngmwSyUT+EcyyAigd4sonpGB3RY=
 github.com/justusperillieux/distributed-coordination v0.2.0 h1:JGG3Hfty9R+E5umAMQlmKyr4uxZtDcOAua2CqEBbSKY=
 github.com/justusperillieux/distributed-coordination v0.2.0/go.mod h1:d30thGa31XrneFvMdf5LJJU1CtvfCCBYBaUZcSoX0xg=
-github.com/justusperillieux/executor v0.2.0 h1:FHn7niCBEQzsqukAlAWrRqZclki5vUdH8x8Bus/wggU=
-github.com/justusperillieux/executor v0.2.0/go.mod h1:idbjTnkdqFIwovNwlheM0ToBkfuOP0fFpBts51iRRwk=
+github.com/justusperillieux/executor v0.3.0 h1:J6CkFb0eFzul84FjF66vACDcxaWqkgBQPTDWQNcx710=
+github.com/justusperillieux/executor v0.3.0/go.mod h1:idbjTnkdqFIwovNwlheM0ToBkfuOP0fFpBts51iRRwk=
 github.com/justusperillieux/lifecycle v0.2.0 h1:jQEz0gdrmMsFG4KS6iL6HcdA0VnM6By8pxGGIotuR0Y=
 github.com/justusperillieux/lifecycle v0.2.0/go.mod h1:F8HwnsATRW/ZXxL+TELzoBgX/cVXZC1KhbtKgGB8ZEU=
 github.com/justusperillieux/selection v0.1.0 h1:D6ZMfOzL/HzZC+Jp3cloLtAaC68shFf0d8cthw1Qkoo=
