@@ -20,7 +20,7 @@ import (
 
 const (
 	// MediaType is the media type of grant artifacts.
-	MediaType    = "application/vnd.justusschock.resource-grant+json"
+	MediaType    = "application/vnd.justusperillieux.resource-grant+json"
 	mediaVersion = uint64(1)
 )
 

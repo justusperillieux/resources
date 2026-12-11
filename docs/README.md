@@ -20,3 +20,4 @@ Requirement area code: `RES` (`FR-RES-NN`, `NFR-RES-NN`).
 |---|---|---|
 | [0001](adr/0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](adr/0002-wrap-grant-causes.md) | Wrap grant causes with %w | Accepted |
+| [0003](adr/0003-handoff-media-type.md) | Handoff media type in the justusperillieux namespace | Accepted |

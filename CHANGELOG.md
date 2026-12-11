@@ -35,7 +35,9 @@ First public release.
   a bbolt file with owner-only permissions and versioned records.
 - Package `handoff`: single-use grants bound to a claim's owner, fence,
   lease expiry and a random nonce, encoded as `lifecycle` handoff artifacts,
-  with an exporter, an adopter and a protocol over a `lifecycle` transport.
+  with an exporter, an adopter and a protocol over a `lifecycle` transport,
+  using media type `application/vnd.justusperillieux.resource-grant+json`
+  (ADR-0003).
   Grant errors wrap both `ErrInvalidGrant` and the underlying cause, so
   `errors.Is` and `errors.As` reach either (ADR-0002).
 - Package `host`: configuration plans that render every systemd unit before

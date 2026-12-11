@@ -30,6 +30,21 @@ func TestEncodeRejectsTamperedDigest(t *testing.T) {
 }
 
 // FR-RES-15
+func TestGrantMediaType(t *testing.T) {
+	const want = "application/vnd.justusperillieux.resource-grant+json"
+	if resourcehandoff.MediaType != want {
+		t.Fatalf("MediaType = %q, want %q", resourcehandoff.MediaType, want)
+	}
+	artifact, err := resourcehandoff.Encode(testGrant(time.Now().Add(time.Minute)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if artifact.MediaType != want || artifact.Version != 1 {
+		t.Fatalf("artifact media type %q version %d, want %q version 1", artifact.MediaType, artifact.Version, want)
+	}
+}
+
+// FR-RES-15
 func TestDecodeWrapsGrantCause(t *testing.T) {
 	malformed, err := lifecyclehandoff.NewArtifact(resourcehandoff.MediaType, 1, []byte("{"), map[string]string{"grant_id": "grant"})
 	if err != nil {
