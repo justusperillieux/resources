@@ -97,7 +97,11 @@ func ExampleAllocator_Allocate() {
 	if err != nil {
 		panic(err)
 	}
-	defer allocator.Release(context.Background(), claim.ID)
+	defer func() {
+		if err := allocator.Release(context.Background(), claim.ID); err != nil {
+			panic(err)
+		}
+	}()
 
 	fmt.Println(claim.ResourceID, claim.Fence > 0, claim.State)
 	// Output: resource-a true active
