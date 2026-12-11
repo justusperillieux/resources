@@ -5,7 +5,7 @@
 | Status | Accepted |
 | Implementation | Complete |
 | Owners | Justus Perillieux |
-| Related ADRs | ADR-0001 |
+| Related ADRs | ADR-0001, ADR-0002 |
 | Last updated | 2026-12-11 |
 
 Recorded retrospectively for the first public release; describes the
@@ -87,7 +87,7 @@ implementations. Concrete drivers and integrations live in other modules.
 | FR-RES-12 | `Allocator.Release` rejects an empty claim ID (`ErrInvalidClaim`), returns the store's error for an unknown claim, and releases an active claim in the store with its fence before releasing its coordination lease. The lease release ignores `ErrLeaseLost` and uses a bounded timeout independent of the caller's cancellation; if it fails, the error is returned and a later `Release` retries it. `ErrClaimNotActive` is returned for a claim whose lease had expired (after cleaning up the lease) and for an inactive claim without a lease held by this allocator. Lease publication and release are serialised. | MUST |
 | FR-RES-13 | When a claim's coordination lease ends, the allocator releases the claim in the store with its fence, retrying transient store failures for a bounded time, and stops tracking it once the store releases it or reports it not active. | MUST |
 | FR-RES-14 | `bolt.Open` rejects an empty path, opens or creates the database with a lock timeout, restricts the file to mode 0600 (also for an existing file) and creates its buckets. Claims, active-claim indexes, fences and grants persist across `Close` and reopen. Records carry a format version; an unknown version returns `ErrUnsupportedStoreVersion`. The bolt store implements `ClaimStore` and `handoff.GrantStore`. | MUST |
-| FR-RES-15 | `handoff.Encode` validates a grant (ID equal to `NonceID` of its nonce, claim ID, distinct non-empty owners, non-zero fence, expiry, valid rights; `ErrInvalidGrant`) and encodes it as a `lifecycle` artifact with `MediaType`, version 1 and metadata `grant_id`. `Decode` rejects invalid or tampered artifacts with the lifecycle error, another media type or version with `lifecycle.ErrInvalidArtifact`, and malformed grant data, an invalid nonce, a metadata mismatch or an invalid grant with `ErrInvalidGrant`. | MUST |
+| FR-RES-15 | `handoff.Encode` validates a grant (ID equal to `NonceID` of its nonce, claim ID, distinct non-empty owners, non-zero fence, expiry, valid rights; `ErrInvalidGrant`) and encodes it as a `lifecycle` artifact with `MediaType`, version 1 and metadata `grant_id`. `Decode` rejects invalid or tampered artifacts with the lifecycle error, another media type or version with `lifecycle.ErrInvalidArtifact`, and malformed grant data, an invalid nonce, a metadata mismatch or an invalid grant with `ErrInvalidGrant`, which also wraps the underlying JSON or time-parsing error (ADR-0002). | MUST |
 | FR-RES-16 | `Exporter.Export` rejects nil or typed-nil claim and grant stores and a source without claim, recipient or valid rights (`ErrInvalidGrant`). It requires the claim to be active and unexpired (`ErrClaimNotActive`), owned by someone other than the recipient (`ErrInvalidGrant`), and to hold `RightTransfer` and every requested right (`ErrClaimConflict`). It issues a grant with a random 16-byte nonce, the claim's owner, fence and lease expiry and the requested rights, and returns it encoded. A nil or typed-nil clock means the system clock. | MUST |
 | FR-RES-17 | `GrantStore.Issue` atomically requires that the grant is new and not consumed, and that its claim is active with the grant's owner, fence and lease expiry and holds `RightTransfer` and every granted right. | MUST |
 | FR-RES-18 | `Adopter.Adopt` rejects a nil or typed-nil grant store (`ErrInvalidGrant`), decodes the artifact, rejects an expired grant (`ErrGrantExpired`) and consumes it. `GrantStore.Consume` atomically rejects a consumed grant (`ErrGrantConsumed`), an unknown grant (`ErrClaimNotFound`), a wrong recipient or nonce binding (`ErrClaimConflict`), a different fence (`ErrStaleFence`), an expired grant or claim, and a claim whose owner, fence or rights no longer match; it then moves the claim to the recipient with exactly the granted rights, increments its revision and marks the grant consumed. A grant is adopted at most once, and a recipient without `RightTransfer` cannot hand the claim on. | MUST |
@@ -198,7 +198,7 @@ func (Runner) Run(context.Context, []Step) ([]executor.Result, error)
 | Allocator release | FR-RES-12, NFR-RES-01, NFR-RES-06 | `TestAllocatorReleasePersistsBeforeReleasingLease`, `TestAllocatorRetriesLeaseCleanupAfterDurableRelease`, `TestAllocatorReleaseCleansExpiredTrackedLease`, `TestAllocatorSerializesLeasePublicationWithRelease` |
 | Lease loss | FR-RES-13 | `TestAllocatorLeaseLossReclaimsExpiredClaim`, `TestAllocatorLeaseWatcherRetriesTransientStoreFailure` |
 | Durable bolt store | FR-RES-14, NFR-RES-05 | `TestClaimStorePersistsAcrossReopen`, `TestOpenRestrictsExistingDatabasePermissions`, `TestClaimStoreRejectsUnknownVersion` |
-| Grant encoding | FR-RES-15 | `TestEncodeRejectsTamperedDigest` |
+| Grant encoding | FR-RES-15 | `TestEncodeRejectsTamperedDigest`, `TestDecodeWrapsGrantCause` |
 | Export | FR-RES-16 | `TestExporterRejectsRightsEscalation`, `TestExporterRequiresCurrentTransferRight`, `TestExporterBindsGrantToActiveClaim`, `TestExporterTreatsTypedNilOptionalClockAsDefault` |
 | Grant issue | FR-RES-17 | `TestGrantStoreIssueRequiresCurrentTransferRight` |
 | Adoption | FR-RES-18, NFR-RES-05 | `TestAdoptConsumesGrantOnce`, `TestAdoptedFiniteRightsCannotBeHandedOffAgain`, `TestAdoptRejectsWrongRecipientAndNonce`, `TestAdoptRejectsExpiredGrant` |
@@ -234,9 +234,8 @@ func (Runner) Run(context.Context, []Step) ([]executor.Result, error)
   public release rename it to the `justusperillieux` namespace, as the
   systemd and terminal modules did, accepting that grants exported by
   earlier builds can no longer be adopted?
-- Q3 `handoff.Encode`, `Decode` and nonce generation wrap `ErrInvalidGrant`
-  but format the underlying JSON, time-parsing or random-source error with
-  `%v`. Should the cause become reachable with `errors.Is` and `errors.As`?
+- Q3 Resolved by ADR-0002: handoff grant errors wrap both `ErrInvalidGrant`
+  and the underlying cause with `%w`.
 - Q4 Only `backend/bolt` implements `handoff.GrantStore`. Should
   `backend/memory` provide one for tests and single processes?
 - Q5 The library records `use`, `configure` and `release` rights but

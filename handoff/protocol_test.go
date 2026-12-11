@@ -2,6 +2,7 @@ package handoff_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -25,6 +26,29 @@ func TestEncodeRejectsTamperedDigest(t *testing.T) {
 
 	if _, err := resourcehandoff.Decode(artifact); !errors.Is(err, lifecycle.ErrIntegrity) {
 		t.Fatalf("Decode error = %v, want %v", err, lifecycle.ErrIntegrity)
+	}
+}
+
+// FR-RES-15
+func TestDecodeWrapsGrantCause(t *testing.T) {
+	malformed, err := lifecyclehandoff.NewArtifact(resourcehandoff.MediaType, 1, []byte("{"), map[string]string{"grant_id": "grant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resourcehandoff.Decode(malformed)
+	var syntaxErr *json.SyntaxError
+	if !errors.Is(err, resourcehandoff.ErrInvalidGrant) || !errors.As(err, &syntaxErr) {
+		t.Fatalf("Decode(malformed JSON) error = %v, want ErrInvalidGrant wrapping *json.SyntaxError", err)
+	}
+
+	badExpiry, err := lifecyclehandoff.NewArtifact(resourcehandoff.MediaType, 1, []byte(`{"expires_at":"tomorrow"}`), map[string]string{"grant_id": "grant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resourcehandoff.Decode(badExpiry)
+	var parseErr *time.ParseError
+	if !errors.Is(err, resourcehandoff.ErrInvalidGrant) || !errors.As(err, &parseErr) {
+		t.Fatalf("Decode(invalid expiry) error = %v, want ErrInvalidGrant wrapping *time.ParseError", err)
 	}
 }
 

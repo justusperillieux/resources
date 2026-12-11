@@ -195,7 +195,7 @@ func Encode(grant Grant) (lifecyclehandoff.Artifact, error) {
 		Nonce:     hex.EncodeToString(grant.Nonce[:]),
 	})
 	if err != nil {
-		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: encode: %v", ErrInvalidGrant, err)
+		return lifecyclehandoff.Artifact{}, fmt.Errorf("%w: encode: %w", ErrInvalidGrant, err)
 	}
 	return lifecyclehandoff.NewArtifact(MediaType, mediaVersion, data, map[string]string{"grant_id": grant.ID})
 }
@@ -215,11 +215,11 @@ func Decode(artifact lifecyclehandoff.Artifact) (Grant, error) {
 
 	var encoded encodedGrant
 	if err := json.Unmarshal(artifact.Data, &encoded); err != nil {
-		return Grant{}, fmt.Errorf("%w: decode: %v", ErrInvalidGrant, err)
+		return Grant{}, fmt.Errorf("%w: decode: %w", ErrInvalidGrant, err)
 	}
 	expiresAt, err := time.Parse(time.RFC3339Nano, encoded.ExpiresAt)
 	if err != nil {
-		return Grant{}, fmt.Errorf("%w: invalid expiry: %v", ErrInvalidGrant, err)
+		return Grant{}, fmt.Errorf("%w: invalid expiry: %w", ErrInvalidGrant, err)
 	}
 	nonceBytes, err := hex.DecodeString(encoded.Nonce)
 	if err != nil || len(nonceBytes) != 16 {
@@ -281,7 +281,7 @@ func consumeBinding(grant Grant) string {
 func randomNonce() ([16]byte, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return nonce, fmt.Errorf("%w: nonce: %v", ErrInvalidGrant, err)
+		return nonce, fmt.Errorf("%w: nonce: %w", ErrInvalidGrant, err)
 	}
 	return nonce, nil
 }

@@ -36,6 +36,8 @@ First public release.
 - Package `handoff`: single-use grants bound to a claim's owner, fence,
   lease expiry and a random nonce, encoded as `lifecycle` handoff artifacts,
   with an exporter, an adopter and a protocol over a `lifecycle` transport.
+  Grant errors wrap both `ErrInvalidGrant` and the underlying cause, so
+  `errors.Is` and `errors.As` reach either (ADR-0002).
 - Package `host`: configuration plans that render every systemd unit before
   any change, then run preflight commands, write unit files atomically,
   reload, enable, start and wait for each unit, and run postflight commands;
