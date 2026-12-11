@@ -1,79 +1,77 @@
 name: CI
 
 on:
-  pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
+  pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  verify:
-    name: Go ${{ matrix.go-version }}
+  test:
+    name: Test (Go ${{ matrix.go-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        go-version: [1.22.x, 1.23.x, 1.24.x, 1.25.x, 1.26.x]
+        # 1.25 is the floor; oldstable and stable are the two supported
+        # upstream releases.
+        go-version: ['1.25.x', 'oldstable', 'stable']
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go-version }}
-          cache: true
 
-      - name: Verify
-        env:
-          GO_MODULES_TOKEN: ${{ secrets.GO_MODULES_TOKEN }}
-          GOWORK: off
-          GOCACHE: ${{ runner.temp }}/go-build
-          GOMODCACHE: ${{ runner.temp }}/go-mod
+      - name: Reject a committed module workspace
         run: |
-          set -eu
-
-          cleanup() {
-            rm -f ~/.netrc
-          }
-          trap cleanup EXIT
-
-          if [ -z "${GO_MODULES_TOKEN}" ]; then
-            echo "GO_MODULES_TOKEN is required for private module downloads"
+          if git ls-files --error-unmatch go.work >/dev/null 2>&1; then
+            echo "go.work must not be committed" >&2
             exit 1
           fi
 
-          umask 077
-          cat > ~/.netrc <<EOF
-          machine github.com
-          login x-access-token
-          password ${GO_MODULES_TOKEN}
-          EOF
-          chmod 600 ~/.netrc
+      - name: Verify modules
+        run: go mod verify
 
-          go env -w GOPRIVATE=github.com/justusschock/*
-          go env -w GONOSUMDB=github.com/justusschock/*
+      - name: Vet
+        run: go vet ./...
 
-          GOWORK=off go mod download
-          GOWORK=off go mod verify
-          GOWORK=off go list -m all
-          GOWORK=off go mod tidy
+      - name: Test with race detector
+        run: go test -race -count=1 ./...
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+
+      - name: Check go.mod and go.sum are tidy
+        run: |
+          go mod tidy
           git diff --exit-code -- go.mod go.sum
 
-          rm -f ~/.netrc
-          unset GO_MODULES_TOKEN
-          export GOPROXY=off
-          export GOSUMDB=off
-
-          unformatted="$(gofmt -l $(git ls-files '*.go'))"
-          if [ -n "${unformatted}" ]; then
-            printf 'gofmt required:\n%s\n' "${unformatted}"
-            exit 1
-          fi
-
-          GOWORK=off go test ./... -count=1
-          GOWORK=off go test -race ./... -count=1
-          GOWORK=off go vet ./...
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
