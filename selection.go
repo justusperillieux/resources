@@ -3,7 +3,7 @@ package resources
 import (
 	"context"
 
-	"github.com/justusschock/go-selection"
+	"github.com/justusperillieux/selection"
 )
 
 type Request struct {

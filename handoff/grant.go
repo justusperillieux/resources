@@ -11,10 +11,10 @@ import (
 	"slices"
 	"time"
 
-	coordination "github.com/justusschock/go-distributed-coordination"
-	lifecycle "github.com/justusschock/go-lifecycle"
-	lifecyclehandoff "github.com/justusschock/go-lifecycle/handoff"
-	resources "github.com/justusschock/go-resources"
+	coordination "github.com/justusperillieux/distributed-coordination"
+	lifecycle "github.com/justusperillieux/lifecycle"
+	lifecyclehandoff "github.com/justusperillieux/lifecycle/handoff"
+	resources "github.com/justusperillieux/resources"
 )
 
 const (

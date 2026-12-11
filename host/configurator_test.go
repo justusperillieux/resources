@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/justusschock/go-executor"
-	"github.com/justusschock/go-resources/host"
-	"github.com/justusschock/go-systemd"
+	"github.com/justusperillieux/executor"
+	"github.com/justusperillieux/resources/host"
+	"github.com/justusperillieux/systemd"
 )
 
 func TestConfiguratorRendersBeforeReloadAndStart(t *testing.T) {

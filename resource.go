@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/justusschock/go-selection"
+	"github.com/justusperillieux/selection"
 )
 
 type ResourceID string

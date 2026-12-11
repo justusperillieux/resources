@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	coordination "github.com/justusschock/go-distributed-coordination"
-	resources "github.com/justusschock/go-resources"
-	"github.com/justusschock/go-resources/backend/memory"
+	coordination "github.com/justusperillieux/distributed-coordination"
+	resources "github.com/justusperillieux/resources"
+	"github.com/justusperillieux/resources/backend/memory"
 )
 
 func TestAllocatorConcurrentAllocationCreatesOneActiveClaim(t *testing.T) {

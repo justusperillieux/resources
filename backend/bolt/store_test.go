@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	resources "github.com/justusschock/go-resources"
-	resourcebolt "github.com/justusschock/go-resources/backend/bolt"
-	"github.com/justusschock/go-resources/internal/storetest"
+	resources "github.com/justusperillieux/resources"
+	resourcebolt "github.com/justusperillieux/resources/backend/bolt"
+	"github.com/justusperillieux/resources/internal/storetest"
 	bbolt "go.etcd.io/bbolt"
 )
 

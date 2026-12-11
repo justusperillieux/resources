@@ -3,8 +3,8 @@ package handoff
 import (
 	"context"
 
-	lifecyclehandoff "github.com/justusschock/go-lifecycle/handoff"
-	resources "github.com/justusschock/go-resources"
+	lifecyclehandoff "github.com/justusperillieux/lifecycle/handoff"
+	resources "github.com/justusperillieux/resources"
 )
 
 type Protocol struct {

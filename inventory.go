@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/justusschock/go-concurrency"
+	"github.com/justusperillieux/concurrency"
 )
 
 type Driver interface {

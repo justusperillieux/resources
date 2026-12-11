@@ -9,9 +9,9 @@ import (
 	"slices"
 	"time"
 
-	coordination "github.com/justusschock/go-distributed-coordination"
-	resources "github.com/justusschock/go-resources"
-	resourcehandoff "github.com/justusschock/go-resources/handoff"
+	coordination "github.com/justusperillieux/distributed-coordination"
+	resources "github.com/justusperillieux/resources"
+	resourcehandoff "github.com/justusperillieux/resources/handoff"
 	bbolt "go.etcd.io/bbolt"
 )
 

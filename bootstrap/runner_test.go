@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/justusschock/go-executor"
-	"github.com/justusschock/go-resources/bootstrap"
+	"github.com/justusperillieux/executor"
+	"github.com/justusperillieux/resources/bootstrap"
 )
 
 func TestRunnerRunsStepsInOrder(t *testing.T) {

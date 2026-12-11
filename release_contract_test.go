@@ -25,12 +25,12 @@ func TestReleaseContractPrivateModuleVersions(t *testing.T) {
 	goMod := readReleaseFile(t, "go.mod")
 	got := releaseRequires(goMod)
 	want := map[string]string{
-		"github.com/justusschock/go-concurrency":              "v0.2.0",
-		"github.com/justusschock/go-distributed-coordination": "v0.2.0",
-		"github.com/justusschock/go-executor":                 "v0.2.0",
-		"github.com/justusschock/go-lifecycle":                "v0.2.0",
-		"github.com/justusschock/go-selection":                "v0.2.0",
-		"github.com/justusschock/go-systemd":                  "v0.2.0",
+		"github.com/justusperillieux/concurrency":              "v0.2.0",
+		"github.com/justusperillieux/distributed-coordination": "v0.2.0",
+		"github.com/justusperillieux/executor":                 "v0.2.0",
+		"github.com/justusperillieux/lifecycle":                "v0.2.0",
+		"github.com/justusperillieux/selection":                "v0.2.0",
+		"github.com/justusperillieux/systemd":                  "v0.2.0",
 	}
 
 	if !reflect.DeepEqual(got, want) {

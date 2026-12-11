@@ -7,7 +7,7 @@ Neutral resource discovery, selection, fenced claims, host configuration, and bo
 `go-resources` targets Go 1.22+.
 
 ```bash
-go get github.com/justusschock/go-resources@v0.2.0
+go get github.com/justusperillieux/resources@v0.2.0
 ```
 
 ## Discovery and selection

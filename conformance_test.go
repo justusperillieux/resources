@@ -1,10 +1,10 @@
 package resources_test
 
 import (
-	lifecyclehandoff "github.com/justusschock/go-lifecycle/handoff"
-	resources "github.com/justusschock/go-resources"
-	"github.com/justusschock/go-resources/backend/memory"
-	resourcehandoff "github.com/justusschock/go-resources/handoff"
+	lifecyclehandoff "github.com/justusperillieux/lifecycle/handoff"
+	resources "github.com/justusperillieux/resources"
+	"github.com/justusperillieux/resources/backend/memory"
+	resourcehandoff "github.com/justusperillieux/resources/handoff"
 )
 
 var _ resources.Inventory = (*resources.Collector)(nil)

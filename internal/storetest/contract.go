@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	coordination "github.com/justusschock/go-distributed-coordination"
-	resources "github.com/justusschock/go-resources"
+	coordination "github.com/justusperillieux/distributed-coordination"
+	resources "github.com/justusperillieux/resources"
 )
 
 type Factory func(*testing.T) resources.ClaimStore

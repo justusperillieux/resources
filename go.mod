@@ -1,15 +1,15 @@
-module github.com/justusschock/go-resources
+module github.com/justusperillieux/resources
 
-go 1.22
+go 1.25.0
 
 require (
-	github.com/justusschock/go-concurrency v0.2.0
-	github.com/justusschock/go-distributed-coordination v0.2.0
-	github.com/justusschock/go-executor v0.2.0
-	github.com/justusschock/go-lifecycle v0.2.0
-	github.com/justusschock/go-selection v0.2.0
-	github.com/justusschock/go-systemd v0.2.0
+	github.com/justusperillieux/concurrency v0.2.0
+	github.com/justusperillieux/distributed-coordination v0.2.0
+	github.com/justusperillieux/executor v0.2.0
+	github.com/justusperillieux/lifecycle v0.2.0
+	github.com/justusperillieux/selection v0.1.0
+	github.com/justusperillieux/systemd v0.1.0
 	go.etcd.io/bbolt v1.3.11
 )
 
-require golang.org/x/sys v0.27.0 // indirect
+require golang.org/x/sys v0.30.0 // indirect

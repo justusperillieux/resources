@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/justusschock/go-executor"
+	"github.com/justusperillieux/executor"
 )
 
 type Step struct {

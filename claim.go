@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	coordination "github.com/justusschock/go-distributed-coordination"
+	coordination "github.com/justusperillieux/distributed-coordination"
 )
 
 type ClaimID string

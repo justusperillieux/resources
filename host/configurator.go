@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"github.com/justusschock/go-executor"
-	"github.com/justusschock/go-systemd"
+	"github.com/justusperillieux/executor"
+	"github.com/justusperillieux/systemd"
 )
 
 const unitFileMode fs.FileMode = 0o644

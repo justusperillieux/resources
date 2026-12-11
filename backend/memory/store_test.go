@@ -3,9 +3,9 @@ package memory_test
 import (
 	"testing"
 
-	resources "github.com/justusschock/go-resources"
-	"github.com/justusschock/go-resources/backend/memory"
-	"github.com/justusschock/go-resources/internal/storetest"
+	resources "github.com/justusperillieux/resources"
+	"github.com/justusperillieux/resources/backend/memory"
+	"github.com/justusperillieux/resources/internal/storetest"
 )
 
 func TestClaimStoreContract(t *testing.T) {

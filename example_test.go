@@ -8,14 +8,14 @@ import (
 	"path/filepath"
 	"time"
 
-	coordinationmemory "github.com/justusschock/go-distributed-coordination/memory"
-	"github.com/justusschock/go-executor"
-	resources "github.com/justusschock/go-resources"
-	"github.com/justusschock/go-resources/backend/memory"
-	"github.com/justusschock/go-resources/bootstrap"
-	"github.com/justusschock/go-resources/host"
-	"github.com/justusschock/go-selection"
-	"github.com/justusschock/go-systemd"
+	coordinationmemory "github.com/justusperillieux/distributed-coordination/memory"
+	"github.com/justusperillieux/executor"
+	resources "github.com/justusperillieux/resources"
+	"github.com/justusperillieux/resources/backend/memory"
+	"github.com/justusperillieux/resources/bootstrap"
+	"github.com/justusperillieux/resources/host"
+	"github.com/justusperillieux/selection"
+	"github.com/justusperillieux/systemd"
 )
 
 func ExampleSelect() {
